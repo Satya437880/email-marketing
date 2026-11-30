@@ -184,7 +184,7 @@ function SequenceList({ onCreate }: { onCreate: () => void }) {
   });
   const dup = useMutation({
     mutationFn: (id: string) => api(`/v1/workspaces/${ws}/sequences/${id}/duplicate`, { body: {} }),
-    onSuccess: () => { toast("Sequence duplicated"); refresh(); },
+    onSuccess: () => { toast("Sequence cloned"); refresh(); },
   });
   const del = useMutation({ mutationFn: (id: string) => api(`/v1/workspaces/${ws}/sequences/${id}`, { method: "DELETE" }), onSuccess: refresh });
   const bulk = useMutation({
@@ -286,12 +286,12 @@ function SequenceList({ onCreate }: { onCreate: () => void }) {
                   <td className="td">{num(s.positive, s.contacted)}</td>
                   <td className="td text-right" onClick={(e) => e.stopPropagation()}>
                     <RowMenu>{(close) => <>
-                      {s.status === "completed" ? <>
+                      {s.status === "completed" ? (
                         <button className={menuItem} onClick={() => { close(); if (confirm(`Mark "${s.name}" as incomplete? It becomes active again and sends to any contacts or emails that are still waiting, in its next send window.`)) toggle.mutate(s); }}><RotateCcw size={14} /> Mark as incomplete</button>
-                        <button className={menuItem} onClick={() => { close(); dup.mutate(s.id); }}><Copy size={14} /> Duplicate</button>
-                      </> : (
+                      ) : (
                         <button className={menuItem} onClick={() => { close(); nav(`/${ws}/sequences/${s.id}/edit`); }}><Pencil size={14} /> Edit</button>
                       )}
+                      <button className={menuItem} onClick={() => { close(); dup.mutate(s.id); }}><Copy size={14} /> Clone</button>
                       <button className={cx(menuItem, "text-red-600")} onClick={() => { close(); if (confirm(`Delete "${s.name}"? This removes its stats too.`)) del.mutate(s.id); }}><Trash2 size={14} /> Delete</button>
                     </>}</RowMenu>
                   </td>
