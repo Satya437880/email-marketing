@@ -241,9 +241,22 @@ export async function sequenceRoutes(app: FastifyInstance) {
     return row;
   });
 
+  app.patch("/v1/workspaces/:ws/products/:id", async (req) => {
+    const p = params(req, idParams);
+    const b = body(req, z.object({ name: z.string().trim().min(1).max(120) }));
+    const [row] = await db.update(products).set(b).where(and(eq(products.id, p.id), eq(products.workspaceId, wsId(req)))).returning();
+    if (!row) notFound("Service");
+    return row;
+  });
+
   app.delete("/v1/workspaces/:ws/products/:id", async (req) => {
     const p = params(req, idParams);
-    await db.delete(products).where(and(eq(products.id, p.id), eq(products.workspaceId, wsId(req))));
+    await db.transaction(async (tx) => {
+      await tx.delete(products).where(and(eq(products.id, p.id), eq(products.workspaceId, wsId(req))));
+      // Sequences that used this service are left with no service selected.
+      await tx.update(sequences).set({ settings: sql`${sequences.settings} || '{"productId": null}'::jsonb` })
+        .where(and(eq(sequences.workspaceId, wsId(req)), sql`${sequences.settings}->>'productId' = ${p.id}`));
+    });
     return { ok: true };
   });
 

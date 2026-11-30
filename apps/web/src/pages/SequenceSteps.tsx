@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock, HelpCircle, Languages, Send, Settings as SettingsIcon, User } from "lucide-react";
+import { Check, Clock, HelpCircle, Languages, Pencil, Send, Settings as SettingsIcon, Trash2, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type SequenceDetail } from "../api";
 import { useWs } from "../App";
@@ -79,6 +79,19 @@ export function NameServiceStep({ sequence, onSaved }: { sequence: SequenceDetai
     onError: (e: Error) => toast(e.message, "error"),
   });
 
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const selected = (products.data ?? []).find((x) => x.id === productId);
+  const rename = useMutation({
+    mutationFn: () => api(`/v1/workspaces/${ws}/products/${productId}`, { method: "PATCH", body: { name: renaming!.trim() } }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["products", ws] }); setRenaming(null); toast("Service renamed"); },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/v1/workspaces/${ws}/products/${id}`, { method: "DELETE" }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["products", ws] }); setProductId(""); onSaved(); toast("Service deleted"); },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
+
   const row = "grid md:grid-cols-[240px_minmax(0,480px)] gap-3 md:gap-8 py-6 border-b border-ink-200";
   return (
     <div>
@@ -93,13 +106,25 @@ export function NameServiceStep({ sequence, onSaved }: { sequence: SequenceDetai
             <option value="">No service selected</option>
             {(products.data ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
+          {selected && (
+            <div className="flex gap-2">
+              <button className="btn-secondary btn-sm" onClick={() => setRenaming(selected.name)}><Pencil size={14} /> Rename</button>
+              <button className="btn-secondary btn-sm text-red-600" disabled={remove.isPending} onClick={() => confirm(`Delete the service "${selected.name}"? Sequences that use it will show "No service selected".`) && remove.mutate(selected.id)}><Trash2 size={14} /> Delete</button>
+            </div>
+          )}
           <button className="btn-secondary w-full h-11" onClick={() => setCreating(true)}>Create new service</button>
         </div>
       </div>
       <div className={row}><label className="text-sm font-semibold pt-2.5" htmlFor="seq-lang">Language</label>
         <select id="seq-lang" className="input h-11" value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select>
       </div>
-      <Modal open={creating} onClose={() => setCreating(false)} title="Create new service" subtitle="What you sell, in a sentence or two." footer={<>
+      <Modal open={renaming !== null} onClose={() => setRenaming(null)} title="Rename service" footer={<>
+        <button className="btn-secondary" onClick={() => setRenaming(null)}>Cancel</button>
+        <button className="btn-primary" disabled={!renaming?.trim() || rename.isPending} onClick={() => rename.mutate()}>Save name</button>
+      </>}>
+        <div><label className="label">Service name</label><input className="input" value={renaming ?? ""} maxLength={120} autoFocus onChange={(e) => setRenaming(e.target.value)} /></div>
+      </Modal>
+      <Modal open={creating}onClose={() => setCreating(false)} title="Create new service" subtitle="What you sell, in a sentence or two." footer={<>
         <button className="btn-secondary" onClick={() => setCreating(false)}>Cancel</button>
         <button className="btn-primary" disabled={!p.name.trim() || create.isPending} onClick={() => create.mutate()}>Create service</button>
       </>}>
