@@ -6,6 +6,7 @@ import { api, ApiError, type Mailbox, type SenderProfile } from "../api";
 import { useWs } from "../App";
 import { RichBody } from "../EmailEditor";
 import { GoogleMark, MicrosoftMark } from "../marks";
+import { NumberInput } from "../NumberInput";
 import { cx, Empty, Modal, PageHeader, Spinner, StatusPill, Tab, Toggle, useToast } from "../ui";
 
 type Provider = "google" | "microsoft" | "smtp";
@@ -289,7 +290,7 @@ function EditMailboxModal({ mailbox, onClose, onSaved }: { mailbox: Mailbox; onC
               {side && (
                 <div className="grid grid-cols-[1fr_140px] gap-3">
                   <div><label className="label">{providerSide.toUpperCase()} Host</label><input className="input h-10" disabled={prov.authType === "oauth"} value={side.host} onChange={(e) => setSide({ host: e.target.value })} /></div>
-                  <div><label className="label">{providerSide.toUpperCase()} Port</label><input type="number" className="input h-10" disabled={prov.authType === "oauth"} value={side.port} onChange={(e) => setSide({ port: Number(e.target.value) })} /></div>
+                  <div><label className="label">{providerSide.toUpperCase()} Port</label><NumberInput key={providerSide} min={1} max={65535} className="input h-10" disabled={prov.authType === "oauth"} value={side.port} onChange={(port) => setSide({ port })} /></div>
                   <label className="flex items-center gap-2 text-sm col-span-2"><input type="checkbox" disabled={prov.authType === "oauth"} checked={side.secure} onChange={(e) => setSide({ secure: e.target.checked })} /> Use SSL/TLS {providerSide === "smtp" && <span className="text-ink-500">(port 465; turn off for 587 STARTTLS)</span>}</label>
                 </div>
               )}
@@ -435,7 +436,7 @@ function AddMailboxModal({ onClose }: { onClose: () => void }) {
             <div><label className="label">Sender name</label><input className="input" value={f.fromName} onChange={set("fromName")} placeholder="Alex Morgan" /></div>
             <div><label className="label">Username <span className="text-ink-400 font-normal">(if not the email)</span></label><input className="input" value={f.username} onChange={set("username")} /></div>
             <div><label className="label">{provider === "google" ? "App password" : "Password"}</label><input className="input" type="password" value={f.password} onChange={set("password")} /></div>
-            <div><label className="label">Daily cold limit</label><input className="input" type="number" value={f.dailyLimit} onChange={set("dailyLimit")} /></div>
+            <div><label className="label">Daily cold limit</label><NumberInput min={1} max={500} className="input" value={f.dailyLimit} onChange={(dailyLimit) => setF((x) => ({ ...x, dailyLimit }))} /></div>
           </div>
           {provider === "smtp" && (
             <div className="grid sm:grid-cols-2 gap-4">
@@ -444,7 +445,7 @@ function AddMailboxModal({ onClose }: { onClose: () => void }) {
                   <div className="text-sm font-medium uppercase text-ink-600">{k}</div>
                   <input className="input" placeholder={`${k}.example.com`} value={f[`${k}Host`]} onChange={set(`${k}Host`)} />
                   <div className="flex items-center gap-3">
-                    <input className="input w-24" type="number" value={f[`${k}Port`]} onChange={set(`${k}Port`)} />
+                    <NumberInput min={1} max={65535} className="input w-24" value={f[`${k}Port`]} onChange={(n) => setF((x) => ({ ...x, [`${k}Port`]: n }))} />
                     <label className="flex items-center gap-1.5 text-sm text-ink-600"><input type="checkbox" checked={f[`${k}Secure`]} onChange={set(`${k}Secure`)} /> SSL/TLS</label>
                   </div>
                 </div>

@@ -80,7 +80,7 @@ function StartDelay({ minutes, onSave, followUp = false }: { minutes: number; on
                 Execute step after
               </label>
               <div className="relative">
-                <input type="text" inputMode="numeric" aria-label="Wait amount" className="input !w-24 !h-11 !rounded-xl !text-[16px] pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={value}
+                <input type="text" inputMode="numeric" aria-label="Wait amount" className="input !w-24 !h-11 !rounded-xl !text-[16px] pr-8 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" value={text}
                   onChange={(e) => { setMode("after"); const t = e.target.value.replace(/\D/g, "").replace(/^0+(?=\d)/, ""); setText(t === "" ? "" : String(Math.min(MAX_MINUTES / factor, Number(t)))); }}
                   onBlur={() => setText(String(value))} />
                 <div className="absolute right-2 top-1/2 -translate-y-1/2 flex flex-col text-ink-700">

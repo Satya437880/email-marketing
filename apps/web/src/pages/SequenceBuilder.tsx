@@ -12,6 +12,7 @@ import { cx, Empty, fmtDate, fmtInZone, Modal, Pager, SafeHtml, Spinner, StatusP
 import { EditContactModal, ImportModal, type EditableContact } from "./Contacts";
 import { SequenceOverview } from "./SequenceOverview";
 import { StepBuilder } from "../StepBuilder";
+import { NumberInput } from "../NumberInput";
 import { NameServiceStep, Stepper, StepHeader, WIZARD_STEPS } from "./SequenceSteps";
 
 
@@ -798,9 +799,9 @@ function ScheduleDays({ schedule, onChange }: { schedule: SequenceSettings["sche
               {on && (
                 <div className="flex flex-wrap gap-3">
                   <div><div className="text-xs text-brand-700 mb-1">From Hour</div>
-                    <input type="number" min={0} max={23} className="input h-10 w-32" value={hourOf(h.start)} onChange={(e) => setHours(d, { start: fromHour(Number(e.target.value)) })} /></div>
+                    <NumberInput min={0} max={23} className="input h-10 w-32" value={hourOf(h.start)} onChange={(n) => setHours(d, { start: fromHour(n) })} /></div>
                   <div><div className="text-xs text-brand-700 mb-1">To Hour</div>
-                    <input type="number" min={1} max={24} className="input h-10 w-32" value={hourOf(h.end)} onChange={(e) => setHours(d, { end: toHourStr(Number(e.target.value)) })} /></div>
+                    <NumberInput min={1} max={24} className="input h-10 w-32" value={hourOf(h.end)} onChange={(n) => setHours(d, { end: toHourStr(n) })} /></div>
                 </div>
               )}
               <div className="flex items-center gap-3">
@@ -886,13 +887,13 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
         <SettingsRow title="Multithreading" show={show("settings")}>
           <OptionCard icon={<Users size={16} />} title="Sequential sending within a company" text="Send messages to people at a company one by one, after each has completed their sequence." checked={st.sequentialWithinCompany} onChange={(v) => set("sequentialWithinCompany", v)} />
           <OptionCard icon={<Building2 size={16} />} title="Set a company limit" text="Set the maximum number of people you'll contact at the same company." checked={st.companyLimit !== null} onChange={(v) => set("companyLimit", v ? 3 : null)}>
-            <label className="flex items-center gap-2 text-sm">Max <input type="number" min={1} max={1000} className="input h-8 w-20" value={st.companyLimit ?? 3} onChange={(e) => set("companyLimit", Math.max(1, Number(e.target.value)))} /> people per company</label>
+            <label className="flex items-center gap-2 text-sm">Max <NumberInput min={1} max={1000} className="input h-8 w-20" value={st.companyLimit ?? 3} onChange={(n) => set("companyLimit", n)} /> people per company</label>
           </OptionCard>
         </SettingsRow>
 
         <SettingsRow title="Out of office" show={show("settings")}>
           <OptionCard icon={<CalendarClock size={16} />} title="Auto-resume after OOO" text="When an OOO reply includes a return date, the contact goes back to Active after the buffer below and continues from the next step. If that day or time is outside this sequence's schedule, it waits for the next open window." checked={st.oooAutoResume} onChange={(v) => set("oooAutoResume", v)}>
-            <label className="flex items-center gap-2 text-sm">Buffer <input type="number" min={0} max={30} className="input h-8 w-20" value={st.oooBufferDays} onChange={(e) => set("oooBufferDays", Math.max(0, Number(e.target.value)))} /> days after they're back</label>
+            <label className="flex items-center gap-2 text-sm">Buffer <NumberInput min={0} max={30} className="input h-8 w-20" value={st.oooBufferDays} onChange={(n) => set("oooBufferDays", n)} /> days after they're back</label>
           </OptionCard>
         </SettingsRow>
 
