@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://secondary-mysimon-tickets-had.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://secondary-mysimon-tickets-had.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://secondary-mysimon-tickets-had.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://heated-hopefully-stages-operators.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://heated-hopefully-stages-operators.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://heated-hopefully-stages-operators.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
