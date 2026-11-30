@@ -4,6 +4,7 @@ import { AlertTriangle, AlignCenter, AlignLeft, AlignRight, Bold, Braces, Chevro
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Attachment, type Contact, type Mailbox, type Paged, type ThreadMode } from "./api";
 import { useWs } from "./App";
+import { pastedText } from "./pasteText";
 import { cx, Modal, SafeHtml, useToast } from "./ui";
 
 export const VARIABLES = [
@@ -330,9 +331,9 @@ export function RichBody({ html, onChange, editorKey, variables, placeholder, to
             onBlur={sync}
             onClick={(e) => { const t = e.target as HTMLElement; setPic(t.tagName === "IMG" ? (t as HTMLImageElement) : null); }}
             onPaste={(e) => {
-              // Paste as plain text so formatting from other apps doesn't bloat the email.
+              // Paste as plain text so formatting from other apps doesn't bloat the email, keeping the paragraph gaps.
               e.preventDefault();
-              document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+              document.execCommand("insertText", false, pastedText(e.clipboardData));
               sync();
             }}
           />
@@ -573,8 +574,8 @@ function PreviewPane({ ws, subject, bodyHtml, replySubject, earlier, threaded }:
   const [contactId, setContactId] = useState("");
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [nonce, setNonce] = useState(0);
-  // On by default: the recipient of a follow-up gets the earlier emails underneath.
-  const [showThread, setShowThread] = useState(true);
+  // Hidden until ticked, to keep the preview short. Only the preview changes: the recipient of a follow-up still gets the earlier emails underneath.
+  const [showThread, setShowThread] = useState(false);
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{ subject: string; replySubject?: string; html: string; contact: { id: string; email: string } | null } | null>(null);
 
