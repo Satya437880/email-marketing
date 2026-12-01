@@ -76,6 +76,14 @@ export function recalculateDue(items: { dueAt: Date }[], s: SendSchedule, now: D
   return items.map((i) => alignToWindow(new Date(Math.max(i.dueAt.getTime(), now.getTime())), s));
 }
 
+// The first sending time on a later day than `from`, in the schedule's time zone.
+export function nextDayWindowStart(from: Date, s: SendSchedule): Date {
+  const today = localDayKey(from, s.timezone);
+  let t = Math.floor(from.getTime() / STEP_MS) * STEP_MS + STEP_MS;
+  while (localDayKey(new Date(t), s.timezone) === today) t += STEP_MS;
+  return alignToWindow(new Date(t), s);
+}
+
 // Daily counters reset at local midnight of the mailbox's time zone.
 export function localDayKey(date: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);

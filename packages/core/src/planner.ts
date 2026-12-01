@@ -1,5 +1,5 @@
 import { db, type SequenceSettings } from "@outreach/db";
-import { evaluate, localDayKey, orderDue, randomGapMs, type MailboxCandidate, type Provider } from "@outreach/engine";
+import { evaluate, localDayKey, nextDayWindowStart, orderDue, randomGapMs, type MailboxCandidate, type Provider } from "@outreach/engine";
 import { sql } from "drizzle-orm";
 import { syncLiveSequences } from "./sequences";
 import { dncMatches } from "./workspace";
@@ -48,7 +48,8 @@ interface MailboxState extends MailboxCandidate {
 }
 
 const PLANNER_LOCK = 774201;
-const BATCH = 1000;
+// Large enough that a big list does not push waiting follow-ups out of view. Waiting rows are written together, so it stays quick.
+const BATCH = 5000;
 
 // One planner tick: decide for every due sequence contact whether to send now, wait or stop.
 // Sends are reserved against the mailbox's daily cap inside the same transaction, so caps hold even if jobs fail later.
@@ -72,7 +73,7 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
       join contacts c on c.id = sc.contact_id
       left join companies co on co.id = c.company_id
       where sc.state in ('active', 'ooo') and sc.next_run_at <= ${now.toISOString()} and sc.next_step is not null
-      order by sc.next_run_at
+      order by sc.next_run_at, sc.created_at
       limit ${BATCH}
       for update of sc skip locked
     `)) as unknown as DueRow[];
@@ -140,13 +141,41 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
       for (const r of rows) companyCounts.set(`${r.sequence_id}:${r.company_id}`, { contacted: r.contacted, inflight: r.inflight });
     }
 
+    // Sequences with a number of fresh contacts per day: how many have had their first email today (or are being sent it now).
+    const fresh = new Map<string, { limit: number; sentToday: number; retryAt: Date }>();
+    for (const d of due) {
+      const limit = d.settings.newPerDay;
+      if (!limit || fresh.has(d.sequence_id)) continue;
+      const tz = d.settings.schedule.timezone;
+      const [row] = (await tx.execute<{ n: number }>(sql`
+        select (
+          select count(*) from (
+            select contact_id, min(occurred_at) as first_at from events
+            where sequence_id = ${d.sequence_id} and type = 'sent' group by contact_id
+          ) f where to_char(f.first_at at time zone ${tz}, 'YYYY-MM-DD') = ${localDayKey(now, tz)}
+        )::int + (
+          select count(*) from sequence_contacts where sequence_id = ${d.sequence_id} and state = 'sending' and current_step < 0
+        )::int as n
+      `)) as unknown as { n: number }[];
+      fresh.set(d.sequence_id, { limit, sentToday: row?.n ?? 0, retryAt: nextDayWindowStart(now, d.settings.schedule) });
+    }
+    const owesFresh = (sequenceId: string) => {
+      const f = fresh.get(sequenceId);
+      return !!f && f.sentToday < f.limit;
+    };
+
     const ordered = orderDue(due.map((d) => ({
       ...d,
+      freshOwed: d.current_step < 0 && owesFresh(d.sequence_id),
       sequencePriority: d.priority,
       inSequencePriority: d.settings.inSequencePriority,
       currentStep: d.current_step,
       nextRunAt: new Date(d.next_run_at),
     })));
+
+    // Rows that wait or stop are collected and written together: one database call per group, not one per contact.
+    const waits = new Map<string, { at: Date; reason: string; ids: string[] }>();
+    const stops = new Map<string, { state: string; reason: string; ids: string[] }>();
 
     for (const d of ordered) {
       const s = d.settings;
@@ -176,6 +205,7 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
           now,
           seed: d.id,
         },
+        fresh: fresh.get(d.sequence_id),
       });
       stats[decision.action] = (stats[decision.action] ?? 0) + 1;
 
@@ -183,6 +213,7 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
         const m = mailboxState.get(decision.mailboxId)!;
         m.sentToday += 1;
         m.nextAvailableAt = new Date(now.getTime() + randomGapMs(m.minGap, m.maxGap));
+        if (isFirstTouch && fresh.has(d.sequence_id)) fresh.get(d.sequence_id)!.sentToday += 1;
         if (companyKey && isFirstTouch) companyCounts.set(companyKey, { contacted: cc.contacted + 1, inflight: cc.inflight + 1 });
         await tx.execute(sql`update sequence_contacts set state = 'sending', assigned_mailbox_id = ${m.id}, last_error = null where id = ${d.id}`);
         await tx.execute(sql`
@@ -192,10 +223,21 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
         await tx.execute(sql`update mailboxes set next_available_at = ${m.nextAvailableAt.toISOString()} where id = ${m.id}`);
         jobs.push({ sequenceContactId: d.id, mailboxId: m.id, stepIndex: d.next_step! });
       } else if (decision.action === "reschedule") {
-        await tx.execute(sql`update sequence_contacts set state = 'active', next_run_at = ${decision.at.toISOString()}, last_error = ${decision.reason} where id = ${d.id}`);
+        const key = `${decision.at.getTime()}:${decision.reason}`;
+        if (!waits.has(key)) waits.set(key, { at: decision.at, reason: decision.reason, ids: [] });
+        waits.get(key)!.ids.push(d.id);
       } else {
-        await tx.execute(sql`update sequence_contacts set state = ${decision.state}, next_run_at = null, last_error = ${decision.reason} where id = ${d.id}`);
+        const key = `${decision.state}:${decision.reason}`;
+        if (!stops.has(key)) stops.set(key, { state: decision.state, reason: decision.reason, ids: [] });
+        stops.get(key)!.ids.push(d.id);
       }
+    }
+
+    for (const w of waits.values()) {
+      await tx.execute(sql`update sequence_contacts set state = 'active', next_run_at = ${w.at.toISOString()}, last_error = ${w.reason} where id in ${w.ids}`);
+    }
+    for (const g of stops.values()) {
+      await tx.execute(sql`update sequence_contacts set state = ${g.state}, next_run_at = null, last_error = ${g.reason} where id in ${g.ids}`);
     }
   });
 

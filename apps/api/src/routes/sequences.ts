@@ -1,4 +1,4 @@
-import { remapPosition } from "@outreach/engine";
+import { alignToWindow, remapPosition } from "@outreach/engine";
 import { addContactsToSequence, contactVariables, continueFinishedContacts, syncLiveSequences, launchSequence, LaunchError, connectionFor, renderSignature, rescheduleWaitingEmails, retimeWaitingEmails } from "@outreach/core";
 import {
   contacts, db, DEFAULT_SEQUENCE_SETTINGS, labels, mailboxes, messages, products, senderProfileMailboxes, senderProfiles, sequenceContacts, sequences, sequenceSenders, sequenceSteps, stepVariants,
@@ -36,6 +36,7 @@ const settingsSchema = z.object({
   pauseOnOpen: z.boolean(),
   bounceShield: z.boolean(),
   trackOpportunities: z.boolean(),
+  newPerDay: z.number().int().min(1).max(5000).nullable(),
 }).partial();
 
 const sortKeys = (v: unknown): unknown => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sortKeys(x)])) : v);
@@ -293,6 +294,11 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const [row] = await db.update(sequences).set({
       name: b.name, priority: b.priority, settings: b.settings ? { ...seq.settings, ...b.settings } : undefined,
     }).where(eq(sequences.id, seq.id)).returning();
+    // A new number of fresh contacts applies today: those held back until another day are looked at again.
+    if (row && (row.settings.newPerDay ?? null) !== (seq.settings.newPerDay ?? null)) {
+      await db.update(sequenceContacts).set({ nextRunAt: alignToWindow(new Date(), row.settings.schedule), lastError: null })
+        .where(and(eq(sequenceContacts.sequenceId, seq.id), eq(sequenceContacts.state, "active"), eq(sequenceContacts.lastError, "daily_new_limit")));
+    }
     // A new timezone, day or hour places every waiting email again.
     if (row && b.settings?.schedule && JSON.stringify(sortKeys(row.settings.schedule)) !== JSON.stringify(sortKeys(seq.settings.schedule))) {
       await rescheduleWaitingEmails(seq.id, row.settings.schedule);

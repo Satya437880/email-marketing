@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, nextEmailStep, nextUnsentEmailStep, remapPosition, orderDue, randomGapMs, pickMailbox, pickVariant, type EvaluateInput, type MailboxCandidate } from "./planner";
-import { alignToWindow, isInWindow, localDayKey, localParts, nextWindowStart, recalculateDue, type SendSchedule } from "./schedule";
+import { alignToWindow, isInWindow, localDayKey, localParts, nextDayWindowStart, nextWindowStart, recalculateDue, type SendSchedule } from "./schedule";
 
 const toronto: SendSchedule = { timezone: "America/Toronto", days: [1, 2, 3, 4, 5], start: "08:00", end: "18:00" };
 
@@ -138,6 +138,15 @@ describe("evaluate", () => {
     expect(evaluate({ ...base(), inDnc: true })).toMatchObject({ action: "stop", state: "opted_out" });
     expect(evaluate({ ...base(), company: { ...base().company, companyHasReplied: true } })).toMatchObject({ action: "stop", reason: "company_replied" });
     expect(evaluate({ ...base(), company: { ...base().company, companyLimit: 2, companyContactedCount: 2 } })).toMatchObject({ action: "stop", reason: "company_limit" });
+  });
+
+  it("holds a new contact once today's fresh number is reached, but never a follow-up", () => {
+    const retryAt = new Date("2026-11-10T13:00:00Z");
+    const first = { ...base(), company: { ...base().company, isFirstTouch: true } };
+    expect(evaluate({ ...first, fresh: { limit: 2, sentToday: 1, retryAt } })).toMatchObject({ action: "send" });
+    expect(evaluate({ ...first, fresh: { limit: 2, sentToday: 2, retryAt } })).toEqual({ action: "reschedule", at: retryAt, reason: "daily_new_limit" });
+    const followUp = { ...base(), company: { ...base().company, isFirstTouch: false } };
+    expect(evaluate({ ...followUp, fresh: { limit: 2, sentToday: 2, retryAt } })).toMatchObject({ action: "send" });
   });
 
   it("reschedules outside the window to the next window start", () => {
@@ -284,5 +293,23 @@ describe("remapPosition (steps edited on a launched sequence)", () => {
   it("has nothing waiting when no later email is left, and leaves new contacts unsent", () => {
     expect(remapPosition(["a", "d", "b"], [email("a")], { currentStep: 0, nextStep: 2 })).toEqual({ currentStep: 0, nextStep: null });
     expect(remapPosition(["a"], [email("a")], { currentStep: -1, nextStep: 0 })).toEqual({ currentStep: -1, nextStep: 0 });
+  });
+});
+
+describe("fresh contacts per day", () => {
+  const at = new Date("2026-11-09T15:00:00Z");
+  const item = (id: string, step: number, freshOwed: boolean, p: "high" | "regular" = "regular") => ({
+    id, sequencePriority: p, inSequencePriority: "followups_first" as const, currentStep: step, nextRunAt: at, freshOwed,
+  });
+
+  it("puts owed fresh contacts ahead of follow-ups, after sequence priority", () => {
+    const ordered = orderDue([item("fu", 2, false), item("new", -1, true), item("highFu", 1, false, "high")]);
+    expect(ordered.map((i) => i.id)).toEqual(["highFu", "new", "fu"]);
+  });
+
+  it("finds the next sending day, skipping the weekend", () => {
+    // Monday goes to Tuesday 08:00 and Friday to Monday 08:00 (Toronto, UTC-5 in November).
+    expect(nextDayWindowStart(new Date("2026-11-09T15:00:00Z"), toronto)).toEqual(new Date("2026-11-10T13:00:00Z"));
+    expect(nextDayWindowStart(new Date("2026-11-13T15:00:00Z"), toronto)).toEqual(new Date("2026-11-16T13:00:00Z"));
   });
 });

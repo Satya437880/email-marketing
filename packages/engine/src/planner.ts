@@ -67,11 +67,15 @@ export interface DueItem {
   inSequencePriority: "new_first" | "followups_first";
   currentStep: number;
   nextRunAt: Date;
+  // A new contact of a sequence that has not yet reached today's number of fresh contacts.
+  freshOwed?: boolean;
 }
 
 export function orderDue<T extends DueItem>(items: T[]): T[] {
   return [...items].sort((a, b) => {
     if (a.sequencePriority !== b.sequencePriority) return a.sequencePriority === "high" ? -1 : 1;
+    // Today's fresh contacts go ahead of follow-ups, so follow-ups can't use up the whole day.
+    if (!!a.freshOwed !== !!b.freshOwed) return a.freshOwed ? -1 : 1;
     if (a.inSequencePriority === b.inSequencePriority && a.currentStep !== b.currentStep) {
       return a.inSequencePriority === "new_first" ? a.currentStep - b.currentStep : b.currentStep - a.currentStep;
     }
@@ -161,6 +165,8 @@ export interface EvaluateInput {
   unsubscribed: boolean;
   company: CompanyState;
   mailbox: PickMailboxInput;
+  // Set when the sequence has a number of fresh contacts per day; retryAt is the next sending day.
+  fresh?: { limit: number; sentToday: number; retryAt: Date };
 }
 
 const HOUR = 3600000;
@@ -181,6 +187,10 @@ export function evaluate(input: EvaluateInput): Decision {
   const windowStart = nextWindowStart(now, input.schedule);
   if (!windowStart) return { action: "stop", state: "error", reason: "invalid_schedule" };
   if (windowStart.getTime() > now.getTime()) return { action: "reschedule", at: windowStart, reason: "outside_window" };
+
+  if (c.isFirstTouch && input.fresh && input.fresh.sentToday >= input.fresh.limit) {
+    return { action: "reschedule", at: input.fresh.retryAt, reason: "daily_new_limit" };
+  }
 
   const pick = pickMailbox(input.mailbox);
   if (pick.ok) return { action: "send", mailboxId: pick.mailbox.id };

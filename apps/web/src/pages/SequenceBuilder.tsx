@@ -753,6 +753,7 @@ const WAIT_REASONS: Record<string, string> = {
   sticky_at_capacity: "Mailbox daily limit reached, trying again later",
   sticky_unavailable: "Waiting for the original mailbox",
   company_sequential: "Waiting for another contact at this company",
+  daily_new_limit: "Today's fresh contacts are done, waiting for the next sending day",
 };
 
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -831,7 +832,7 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
   const ws = useWs();
   const toast = useToast();
   const qc = useQueryClient();
-  const initial = useMemo(() => ({ pauseOnClick: false, pauseOnOpen: false, bounceShield: true, trackOpportunities: true, ...sequence.settings }), [sequence.settings]);
+  const initial = useMemo(() => ({ pauseOnClick: false, pauseOnOpen: false, bounceShield: true, trackOpportunities: true, newPerDay: null, ...sequence.settings }), [sequence.settings]);
   const [st, setSt] = useState<SequenceSettings>(initial);
   const [priority, setPriority] = useState(sequence.priority);
   const [ccOn, setCcOn] = useState(initial.cc.length > 0 || initial.bcc.length > 0);
@@ -884,6 +885,11 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
           <p className="text-xs text-ink-500">{st.inSequencePriority === "new_first" ? "Daily sending focuses on new contacts first. Leftover capacity goes to follow-ups." : "Follow-ups are sent first so conversations keep moving. Leftover capacity goes to new contacts."}</p>
         </SettingsRow>
 
+        <SettingsRow title="Fresh contacts per day" show={show("settings")}>
+          <OptionCard icon={<UserPlus size={16} />} title="Set fresh contacts per day" text="This many new contacts get their first email each day, before any follow-ups. Follow-ups use the rest of the day." checked={st.newPerDay != null} onChange={(v) => set("newPerDay", v ? 30 : null)}>
+            <label className="flex items-center gap-2 text-sm"><NumberInput min={1} max={5000} className="input h-8 w-24" value={st.newPerDay ?? 30} onChange={(n) => set("newPerDay", n)} /> new contacts a day</label>
+          </OptionCard>
+        </SettingsRow>
         <SettingsRow title="Multithreading" show={show("settings")}>
           <OptionCard icon={<Users size={16} />} title="Sequential sending within a company" text="Send messages to people at a company one by one, after each has completed their sequence." checked={st.sequentialWithinCompany} onChange={(v) => set("sequentialWithinCompany", v)} />
           <OptionCard icon={<Building2 size={16} />} title="Set a company limit" text="Set the maximum number of people you'll contact at the same company." checked={st.companyLimit !== null} onChange={(v) => set("companyLimit", v ? 3 : null)}>

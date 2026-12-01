@@ -265,6 +265,8 @@ export interface SequenceSettings {
   pauseOnOpen?: boolean;
   bounceShield?: boolean;
   trackOpportunities?: boolean;
+  // Fresh contacts to email each day, ahead of follow-ups. Missing or null: no set number.
+  newPerDay?: number | null;
 }
 
 export const DEFAULT_SEQUENCE_SETTINGS: SequenceSettings = {
