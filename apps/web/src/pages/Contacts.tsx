@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HelpCircle, ListPlus, Pencil, Plus, Search, UserX, Tag as TagIcon, Trash2, Upload, User as UserIcon, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ContactFiltersButton, contactFiltersToParam, NO_CONTACT_FILTERS, type ContactFilterState } from "./ContactFilters";
+import { displayName, ImportColumn, nameProblems, variableName } from "./ImportColumn";
+import { fullLocation, isLocationPart } from "./contactLocation";
 import { SelectPeople } from "./SelectPeople";
 import { api, type Contact, type Paged, type SequenceRow, type Tag } from "../api";
 import { useWs } from "../App";
@@ -16,8 +18,10 @@ export function ContactsPage() {
   const [tab, setTab] = useState<"contacts" | "tags">("contacts");
   const [importing, setImporting] = useState(false);
   const [single, setSingle] = useState(false);
+  // The contact list fills the window and scrolls inside itself, so the line of column names stays in view.
+  const fill = tab === "contacts";
   return (
-    <div>
+    <div className={cx(fill && "h-full flex flex-col")}>
       <PageHeader icon={<Users size={18} />} title="Contacts" actions={<>
         <button className="btn-secondary" onClick={() => setSingle(true)}><Plus size={16} /> Add one</button>
         <button className="btn-primary" onClick={() => setImporting(true)}><Upload size={16} /> Import CSV</button>
@@ -25,7 +29,7 @@ export function ContactsPage() {
         <Tab active={tab === "contacts"} onClick={() => setTab("contacts")}>Contacts</Tab>
         <Tab active={tab === "tags"} onClick={() => setTab("tags")}>Tags</Tab>
       </PageHeader>
-      <div className="p-4 md:p-8">{tab === "contacts" ? <ContactList onImport={() => setImporting(true)} /> : <TagList />}</div>
+      <div className={cx("p-4 md:p-8", fill && "flex-1 min-h-0 flex flex-col !py-2")}>{tab === "contacts" ? <ContactList onImport={() => setImporting(true)} /> : <TagList />}</div>
       {importing && <ImportModal onClose={() => setImporting(false)} />}
       {single && <SingleContactModal onClose={() => setSingle(false)} />}
     </div>
@@ -35,12 +39,13 @@ export function ContactsPage() {
 // Columns of the contacts table. "Full Name" is always shown; the rest can be switched on and off with "Add column".
 type ColKey = "email" | "esp" | "validation" | "company" | "location" | "linkedin" | "tags" | "variables" | "title" | "last" | "created";
 const COLUMNS: { key: ColKey; label: string; hint?: string }[] = [
-  { key: "email", label: "Email" }, { key: "esp", label: "ESP", hint: "Email service provider (Google, Microsoft…)" },
-  { key: "validation", label: "Validation status" }, { key: "company", label: "Company" }, { key: "location", label: "Location" },
+  { key: "email", label: "Email" }, { key: "title", label: "Job title" },
+  { key: "company", label: "Company" }, { key: "location", label: "Location" },
   { key: "linkedin", label: "LinkedIn" }, { key: "tags", label: "Tags" }, { key: "variables", label: "Variables" },
-  { key: "title", label: "Job title" }, { key: "last", label: "Last contacted" }, { key: "created", label: "Created" },
+  { key: "last", label: "Last contacted" }, { key: "created", label: "Created" },
+  { key: "esp", label: "ESP", hint: "Email service provider (Google, Microsoft…)" }, { key: "validation", label: "Validation status" },
 ];
-const DEFAULT_COLS: ColKey[] = ["email", "esp", "validation", "company", "location", "linkedin", "tags", "variables"];
+const DEFAULT_COLS: ColKey[] = ["email", "title", "esp", "validation", "company", "location", "linkedin", "tags", "variables"];
 function loadCols(): ColKey[] {
   try {
     const v = JSON.parse(localStorage.getItem("contact-columns") ?? "null");
@@ -48,6 +53,9 @@ function loadCols(): ColKey[] {
   } catch { /* use the defaults */ }
   return DEFAULT_COLS;
 }
+
+// Shown in a table cell that has nothing in it, in the middle of the cell.
+const DASH = <span className="block text-center">—</span>;
 
 function ContactList({ onImport }: { onImport: () => void }) {
   const ws = useWs();
@@ -84,11 +92,18 @@ function ContactList({ onImport }: { onImport: () => void }) {
   });
 
   const items = list.data?.items ?? [];
+  // Every custom variable gets its own column, so nothing is hidden. "location" already has one. The names come from the whole
+  // workspace, so the columns stay the same from page to page; any on this page that the list misses are added after them.
+  // While the Location column is shown, address, city, state and country are part of it instead of having their own.
+  const names = useQuery({ queryKey: ["contacts", ws, "variable-names"], queryFn: () => api<{ name: string }[]>(`/v1/workspaces/${ws}/contacts/filter-options?kind=variable`) });
+  const varColumns = show("variables")
+    ? [...new Set([...(names.data ?? []).map((v) => v.name), ...items.flatMap((c) => Object.keys(c.variables ?? {}))])].filter((k) => k !== "location" && !(show("location") && isLocationPart(k)))
+    : [];
   const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id));
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 p-4 border-b border-ink-100">
+    <div className="card overflow-hidden flex flex-col min-h-0">
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-ink-100">
         <span className="text-sm text-ink-500">{(list.data?.total ?? 0).toLocaleString()} contacts</span>
         <div className="relative w-full sm:w-64">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
@@ -112,13 +127,13 @@ function ContactList({ onImport }: { onImport: () => void }) {
       {list.isLoading ? <Spinner /> : !items.length ? (
         <Empty icon={<Users size={20} />} title={search || filterParam ? "No matches" : "No contacts yet"} text="Import a CSV of leads. We dedupe by email, detect each contact's email provider and group them by company." action={<button className="btn-primary" onClick={onImport}><Upload size={16} /> Import CSV</button>} />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
+        <div className="overflow-auto min-h-[240px]">
+          <table className="w-full border-separate border-spacing-0 [&_th]:border-r [&_td]:border-r [&_th]:!border-ink-200 [&_td]:!border-ink-200 [&_th]:!px-2.5 [&_td]:!px-2.5 [&_th]:!py-1.5 [&_td]:!py-1.5 [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
+            <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-ink-50 [&_th]:shadow-[inset_0_-1px_0_rgba(0,0,0,0.08)]">
               <tr>
                 <th className="th w-10"><input type="checkbox" ref={(el) => { if (el) el.indeterminate = !allOnPage && items.some((c) => selected.has(c.id)); }} checked={allOnPage} onChange={(e) => setSelected((s) => { const n = new Set(s); items.forEach((c) => (e.target.checked ? n.add(c.id) : n.delete(c.id))); return n; })} /></th>
                 <th className="th">Full Name</th>
-                {COLUMNS.filter((c) => show(c.key)).map((c) => (
+                {COLUMNS.filter((c) => show(c.key)).map((c) => c.key === "variables" ? varColumns.map((k) => <th key={`var-${k}`} className="th">{displayName(k)}</th>) : (
                   <th key={c.key} className="th whitespace-nowrap">{c.label}{c.hint && <span title={c.hint} className="inline-block align-middle ml-1 text-ink-400 cursor-help"><HelpCircle size={13} /></span>}</th>
                 ))}
                 <th className="th">
@@ -138,36 +153,36 @@ function ContactList({ onImport }: { onImport: () => void }) {
             </thead>
             <tbody>
               {items.map((c) => {
-                const vars = Object.entries(c.variables ?? {}).filter(([k, v]) => k !== "location" && v);
                 const validation = c.validationStatus || "unverified";
                 return (
                   <tr key={c.id} className={cx("cursor-pointer hover:bg-ink-50/60", selected.has(c.id) && "bg-brand-50/40")} onClick={() => setEditing(c)}>
                     <td className="td" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(c.id)} onChange={(e) => setSelected((s) => { const n = new Set(s); e.target.checked ? n.add(c.id) : n.delete(c.id); return n; })} /></td>
-                    <td className="td font-medium text-ink-800 whitespace-nowrap">{`${c.firstName} ${c.lastName}`.trim() || "—"}{c.unsubscribedAt && <span className="chip bg-orange-50 text-orange-700 ml-2">Unsubscribed</span>}</td>
+                    <td className="td font-medium text-ink-800 whitespace-nowrap">{`${c.firstName} ${c.lastName}`.trim() || DASH}{c.unsubscribedAt && <span className="chip bg-orange-50 text-orange-700 ml-2">Unsubscribed</span>}</td>
                     {show("email") && (
-                      <td className="td text-ink-600" onClick={(e) => e.stopPropagation()}>
+                      <td className="td text-ink-600 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <button type="button" className="hover:text-brand-700 hover:underline text-left" title="Click to copy this email address" onClick={async () => {
                           try { await navigator.clipboard.writeText(c.email); toast(`Copied ${c.email}`); } catch { toast("Could not copy. Select the address and copy it by hand.", "error"); }
                         }}>{c.email}</button>
                       </td>
                     )}
+                    {show("title") && <td className="td text-ink-600"><div className="max-w-[320px] truncate" title={c.title}>{c.title || DASH}</div></td>}
+                    {show("company") && <td className="td">{c.companyName || DASH}</td>}
+                    {show("location") && <td className="td text-ink-600"><div className="max-w-[320px] truncate" title={fullLocation(c.variables)}>{fullLocation(c.variables) || DASH}</div></td>}
+                    {show("linkedin") && <td className="td" onClick={(e) => e.stopPropagation()}>{c.linkedinUrl ? <a className="text-brand-700 hover:underline" href={/^https?:\/\//i.test(c.linkedinUrl) ? c.linkedinUrl : `https://${c.linkedinUrl}`} target="_blank" rel="noreferrer noopener">Profile</a> : DASH}</td>}
+                    {show("tags") && <td className="td"><div className="flex gap-1">{c.tags.map((t) => <span key={t.id} className="chip bg-brand-50 text-brand-700">{t.name}</span>)}</div></td>}
+                    {varColumns.map((k) => <td key={`var-${k}`} className="td text-ink-600"><div className="max-w-[320px] truncate" title={c.variables?.[k]}>{c.variables?.[k] || DASH}</div></td>)}
+                    {show("last") && <td className="td text-ink-500">{c.lastContactedAt ? fmtDate(c.lastContactedAt) : DASH}</td>}
+                    {show("created") && <td className="td text-ink-500">{c.createdAt ? fmtDate(c.createdAt) : DASH}</td>}
                     {show("esp") && <td className="td"><span className="chip bg-ink-100 text-ink-600 capitalize">{c.esp}</span></td>}
                     {show("validation") && <td className="td"><span className={cx("chip capitalize", validation === "valid" ? "bg-emerald-50 text-emerald-700" : validation === "invalid" ? "bg-red-50 text-red-700" : "bg-ink-100 text-ink-600")}>{validation === "invalid" ? "Bounced" : validation}</span></td>}
-                    {show("company") && <td className="td">{c.companyName || "—"}</td>}
-                    {show("location") && <td className="td text-ink-600">{c.variables?.location || "—"}</td>}
-                    {show("linkedin") && <td className="td" onClick={(e) => e.stopPropagation()}>{c.linkedinUrl ? <a className="text-brand-700 hover:underline" href={/^https?:\/\//i.test(c.linkedinUrl) ? c.linkedinUrl : `https://${c.linkedinUrl}`} target="_blank" rel="noreferrer noopener">Profile</a> : "—"}</td>}
-                    {show("tags") && <td className="td"><div className="flex flex-wrap gap-1">{c.tags.map((t) => <span key={t.id} className="chip bg-brand-50 text-brand-700">{t.name}</span>)}</div></td>}
-                    {show("variables") && <td className="td text-ink-600 max-w-[220px]">{vars.length ? <span className="block truncate" title={vars.map(([k, v]) => `${k}: ${v}`).join("\n")}>{vars.slice(0, 2).map(([k, v]) => `${k}: ${v}`).join(" · ")}{vars.length > 2 ? ` +${vars.length - 2}` : ""}</span> : "—"}</td>}
-                    {show("title") && <td className="td text-ink-600 max-w-[180px] truncate">{c.title || "—"}</td>}
-                    {show("last") && <td className="td text-ink-500">{fmtDate(c.lastContactedAt)}</td>}
-                    {show("created") && <td className="td text-ink-500">{fmtDate(c.createdAt ?? null)}</td>}
                     <td className="td" />
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <Pager page={page} pageSize={20} total={list.data?.total ?? 0} onPage={setPage} />
+          {/* After the last contact, not fixed to the window; "sticky left-0" only keeps it in view when scrolling sideways. */}
+          <div className="sticky left-0"><Pager page={page} pageSize={20} total={list.data?.total ?? 0} onPage={setPage} /></div>
         </div>
       )}
       {editing && <EditContactModal contact={editing} onClose={() => setEditing(null)} />}
@@ -326,6 +341,8 @@ export function ImportModal({ onClose, onBack, sequenceId, source = "csv" }: { o
   const [fileName, setFileName] = useState("");
   const [preview, setPreview] = useState<{ headers: string[]; sample: Record<string, string>[]; mapping: Record<string, string> } | null>(null);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  // Columns kept as custom variables. For these, the mapping holds the variable's name.
+  const [custom, setCustom] = useState<Set<string>>(new Set());
   const [newTag, setNewTag] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [sheetUrl, setSheetUrl] = useState("");
@@ -339,7 +356,9 @@ export function ImportModal({ onClose, onBack, sequenceId, source = "csv" }: { o
       const p = await api<NonNullable<typeof preview>>(`/v1/workspaces/${ws}/imports/preview`, { body: { csv: text } });
       if (!p.headers.length) return toast("The file looks empty — the first row must be column headers", "error");
       setPreview(p);
-      setMapping(p.mapping);
+      const own = p.headers.filter((h) => !FIELD_OPTIONS.some((o) => o.v === p.mapping[h]));
+      setCustom(new Set(own));
+      setMapping({ ...p.mapping, ...Object.fromEntries(own.map((h) => [h, variableName(p.mapping[h] ?? h)])) });
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -374,7 +393,9 @@ export function ImportModal({ onClose, onBack, sequenceId, source = "csv" }: { o
     }
   }, [job.data?.status, qc, ws]);
 
-  const hasEmail = Object.values(mapping).includes("email");
+  const hasEmail = Object.entries(mapping).some(([h, v]) => v === "email" && !custom.has(h));
+  const problems = nameProblems(mapping, custom);
+  const badNames = Object.keys(problems).length > 0;
   const title = source === "google_sheet" ? "Import from Google Sheet" : "Add contacts";
   const csvExampleStep = source === "csv" && !preview && !jobId;
   const fileRef = useRef<HTMLInputElement>(null);
@@ -389,7 +410,7 @@ export function ImportModal({ onClose, onBack, sequenceId, source = "csv" }: { o
         </div>
       : <>
           <button className="btn-secondary" onClick={preview ? () => setPreview(null) : (onBack ?? onClose)}>Back</button>
-          <button className="btn-primary" disabled={!preview || !hasEmail || start.isPending} onClick={() => start.mutate()}>Import</button>
+          <button className="btn-primary" disabled={!preview || !hasEmail || badNames || start.isPending} onClick={() => start.mutate()}>Import</button>
         </>;
 
   return (
@@ -448,13 +469,14 @@ export function ImportModal({ onClose, onBack, sequenceId, source = "csv" }: { o
               <tbody>
                 {preview.headers.map((h) => (
                   <tr key={h}>
-                    <td className="td font-medium">{h}</td>
-                    <td className="td text-ink-500 max-w-[220px] truncate">{preview.sample[0]?.[h]}</td>
+                    <td className={cx("td font-medium", mapping[h] === "skip" && !custom.has(h) && "line-through text-ink-400")}>{h}</td>
+                    <td className={cx("td text-ink-500 max-w-[220px] truncate", mapping[h] === "skip" && !custom.has(h) && "opacity-50")}>{preview.sample[0]?.[h]}</td>
                     <td className="td">
-                      <select className="input h-8" value={FIELD_OPTIONS.some((o) => o.v === mapping[h]) ? mapping[h] : "custom"} onChange={(e) => setMapping({ ...mapping, [h]: e.target.value === "custom" ? h : e.target.value })}>
-                        {FIELD_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-                        <option value="custom">Custom variable ({h.toLowerCase().replace(/[\s-]+/g, "_")})</option>
-                      </select>
+                      <ImportColumn column={h} value={mapping[h] ?? ""} custom={custom.has(h)} problem={problems[h]} options={FIELD_OPTIONS}
+                        onChange={(value, own) => {
+                          setMapping((m) => ({ ...m, [h]: value }));
+                          setCustom((c) => { const n = new Set(c); own ? n.add(h) : n.delete(h); return n; });
+                        }} />
                     </td>
                   </tr>
                 ))}
@@ -500,6 +522,8 @@ export function EditContactModal({ contact, onClose }: { contact: EditableContac
     setF({ firstName: detail.data.firstName, lastName: detail.data.lastName, companyName: detail.data.companyName, title: detail.data.title ?? "", linkedinUrl: detail.data.linkedinUrl ?? "" });
   }, [detail.data, loadedFrom]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
+  // The variable name being typed in shows as it is saved; the others show with a capital letter and spaces.
+  const [editingName, setEditingName] = useState<number | null>(null);
   const lower = (x: string) => x.trim().toLowerCase();
   const tagList = chosen ?? [];
   const addTag = (name: string) => {
@@ -517,7 +541,7 @@ export function EditContactModal({ contact, onClose }: { contact: EditableContac
   const save = useMutation({
     mutationFn: async () => {
       const variables = Object.fromEntries([
-        ...vars.filter((v) => v.key.trim() && v.value.trim()).map((v) => [v.key.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_"), v.value.trim()] as const),
+        ...vars.filter((v) => v.key.trim() && v.value.trim()).map((v) => [variableName(v.key), v.value.trim()] as const),
         ...(location.trim() ? [["location", location.trim()] as const] : []),
       ]);
       await api(`/v1/workspaces/${ws}/contacts/${contact.id}`, { method: "PATCH", body: { ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()])), variables } });
@@ -580,7 +604,7 @@ export function EditContactModal({ contact, onClose }: { contact: EditableContac
             {vars.map((v, i) => (
               <div key={i}>
                 <div className="flex items-center gap-2 mb-1">
-                  <input className="text-sm text-ink-700 bg-transparent border-b border-transparent hover:border-ink-200 focus:border-brand-500 focus:outline-none" placeholder="Variable name" value={v.key} onChange={(e) => setVars((x) => x.map((y, j) => (j === i ? { ...y, key: e.target.value } : y)))} />
+                  <input className="text-sm text-ink-700 bg-transparent border-b border-transparent hover:border-ink-200 focus:border-brand-500 focus:outline-none" placeholder="Variable name" value={editingName === i ? v.key : displayName(v.key)} onFocus={() => setEditingName(i)} onBlur={() => setEditingName(null)} onChange={(e) => setVars((x) => x.map((y, j) => (j === i ? { ...y, key: e.target.value } : y)))} />
                   <button type="button" className="ml-auto text-ink-400 hover:text-red-600" aria-label="Remove variable" onClick={() => setVars((x) => x.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
                 </div>
                 <textarea className="input min-h-[64px]" placeholder="Value" value={v.value} onChange={(e) => setVars((x) => x.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} />
