@@ -194,7 +194,33 @@ const listQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+// The ids of the people matching the search and filters, newest first like the list. With "perCompany", no more than that many
+// come from one company: the same email domain, or the same company name for free addresses. Someone with neither counts alone.
+export async function selectContactIds(workspaceId: string, filter: Parameters<typeof contactFilters>[1], count?: number, perCompany?: number) {
+  const company = sql`coalesce(${contacts.companyId}::text, nullif(lower(trim(${contacts.companyName})), ''), ${contacts.id}::text)`;
+  const ranked = db.select({
+    id: contacts.id,
+    createdAt: contacts.createdAt,
+    email: contacts.email,
+    rank: sql<number>`row_number() over (partition by ${company} order by ${contacts.createdAt} desc, ${contacts.email})`.as("company_rank"),
+  }).from(contacts).where(contactFilters(workspaceId, filter)).as("ranked");
+  const rows = await db.select({ id: ranked.id }).from(ranked)
+    .where(perCompany ? sql`${ranked.rank} <= ${perCompany}` : undefined)
+    .orderBy(desc(ranked.createdAt), asc(ranked.email))
+    .limit(count ?? 100000);
+  return rows.map((r) => r.id);
+}
+
 export async function contactRoutes(app: FastifyInstance) {
+  app.post("/v1/workspaces/:ws/contacts/select", async (req) => {
+    const b = body(req, z.object({
+      filter: listQuery.omit({ page: true, pageSize: true }).default({}),
+      count: z.number().int().min(1).max(100000).optional(),
+      perCompany: z.number().int().min(1).max(1000).optional(),
+    }));
+    return { ids: await selectContactIds(wsId(req), b.filter, b.count, b.perCompany) };
+  });
+
   // Choices for the Filters panel: company names, and the names of the custom variables contacts have.
   app.get("/v1/workspaces/:ws/contacts/filter-options", async (req) => {
     const q = query(req, z.object({ kind: z.enum(["company", "variable"]), q: z.string().trim().max(100).optional() }));

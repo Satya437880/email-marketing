@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HelpCircle, ListPlus, Pencil, Plus, Search, UserX, Tag as TagIcon, Trash2, Upload, User as UserIcon, Users, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ContactFiltersButton, contactFiltersToParam, NO_CONTACT_FILTERS, type ContactFilterState } from "./ContactFilters";
+import { SelectPeople } from "./SelectPeople";
 import { api, type Contact, type Paged, type SequenceRow, type Tag } from "../api";
 import { useWs } from "../App";
 import { cx, Empty, fmtDate, Modal, PageHeader, Pager, PortalMenu, Spinner, Tab, useToast } from "../ui";
@@ -94,6 +95,7 @@ function ContactList({ onImport }: { onImport: () => void }) {
           <input className="input pl-9" placeholder="Search name, email, company" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <ContactFiltersButton ws={ws} value={filters} onChange={(f) => { setFilters(f); setPage(1); setSelected(new Set()); }} />
+        <SelectPeople ws={ws} filter={{ ...(search && { q: search }), ...(filterParam && { filters: filterParam }) }} pageIds={items.map((c) => c.id)} total={list.data?.total ?? 0} onSelect={(ids) => setSelected(new Set(ids))} />
       </div>
       {selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-1 px-4 py-2 bg-brand-50 border-b border-brand-100 text-sm">

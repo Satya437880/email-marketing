@@ -52,7 +52,11 @@ export function PortalMenu({ trigger, children, className, align = "match", widt
       if (!wrap.current?.contains(t) && !menu.current?.contains(t)) setOpen(false);
     };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    const close = () => setOpen(false);
+    // Scrolling the page moves the trigger, so the menu closes. Scrolling a tall menu itself leaves it open.
+    const close = (e: Event) => {
+      if (e.type === "scroll" && menu.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", outside);
     document.addEventListener("keydown", esc);
     window.addEventListener("scroll", close, true);
