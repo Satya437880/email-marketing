@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://listed-unlimited-adventure-techno.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://listed-unlimited-adventure-techno.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://listed-unlimited-adventure-techno.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://genetics-ham-prohibited-liver.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://genetics-ham-prohibited-liver.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://genetics-ham-prohibited-liver.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
