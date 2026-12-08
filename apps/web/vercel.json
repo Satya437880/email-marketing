@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://monitoring-divine-rest-posing.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://monitoring-divine-rest-posing.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://monitoring-divine-rest-posing.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://vessel-lecture-series-violation.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://vessel-lecture-series-violation.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://vessel-lecture-series-violation.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
