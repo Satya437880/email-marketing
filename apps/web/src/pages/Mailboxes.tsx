@@ -244,7 +244,7 @@ function EditMailboxModal({ mailbox, onClose, onSaved }: { mailbox: Mailbox; onC
                     <div>Host/Name: <span className="text-brand-700">{host || "track"}</span></div>
                     <div>Value: <span className="text-brand-700">{target.data?.value ?? "…"}</span></div>
                   </div>
-                  <p className="text-xs text-ink-500">Add this record at your domain's DNS provider, then enter the full domain below. Open/click tracking and the unsubscribe link will use it once it's active.</p>
+                  <p className="text-xs text-ink-500">Add this record at your domain's DNS provider, then enter the full domain below. Open and click tracking will use it once it's active.</p>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <input className="input h-10 pr-20" placeholder={`track.${mailbox.email.split("@")[1]}`} value={f.trackingDomain}

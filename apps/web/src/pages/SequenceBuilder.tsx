@@ -922,20 +922,15 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
         </SettingsRow>
 
         <SettingsRow title="Include opt-out (Recommended)" hint="If recipients can easily unsubscribe, they are less likely to mark your email as spam" show={show("settings")}>
-          <Toggle label="Opt-out link at the bottom of email" checked={st.optOut.enabled} onChange={(v) => set("optOut", { ...st.optOut, enabled: v })} />
+          <Toggle label="Opt-out line at the bottom of email" checked={st.optOut.enabled} onChange={(v) => set("optOut", { ...st.optOut, enabled: v })} />
           {st.optOut.enabled && (
             <label className="block">
-              <span className="block text-sm font-medium mb-1">Sentence before the link</span>
-              <input className="input h-10" value={st.optOut.lead ?? "If you'd rather not hear from me, let me know"} maxLength={200} onChange={(e) => set("optOut", { ...st.optOut, lead: e.target.value })} />
+              <span className="block text-sm font-medium mb-1">Opt-out sentence</span>
+              <input className="input h-10" value={st.optOut.lead ?? "If you'd rather not hear from me"} maxLength={500} onChange={(e) => set("optOut", { ...st.optOut, lead: e.target.value })} />
+              <span className="block text-xs text-ink-500 mt-1">The email adds: , just reply “unsubscribe”. No link is included.</span>
             </label>
           )}
-          {st.optOut.enabled && (
-            <label className="block">
-              <span className="block text-sm font-medium mb-1">Customize opt-out link</span>
-              <input className="input h-10" value={st.optOut.text} maxLength={200} onChange={(e) => set("optOut", { ...st.optOut, text: e.target.value })} placeholder="Opt-out" />
-            </label>
-          )}
-          {!st.optOut.enabled && <p className="text-xs text-amber-700">Without an opt-out link, recipients can only unsubscribe by replying. CAN-SPAM, CASL and Gmail/Yahoo bulk-sender rules expect an easy opt-out in cold email.</p>}
+          {!st.optOut.enabled && <p className="text-xs text-amber-700">Without an opt-out line, recipients can only unsubscribe by replying. CAN-SPAM, CASL and Gmail/Yahoo bulk-sender rules expect an easy opt-out in cold email.</p>}
         </SettingsRow>
 
         <SettingsRow title="Tracking" show={show("settings")}>

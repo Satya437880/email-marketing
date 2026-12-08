@@ -57,7 +57,7 @@ describe("spamCheck", () => {
 });
 
 describe("compose", () => {
-  it("adds opt-out link and one-click unsubscribe headers, skips tracking in plain text", () => {
+  it("asks for an unsubscribe reply with no link or list header, skips tracking in plain text", () => {
     const e = composeEmail({
       from: { name: "Mark", address: "mark@acme.io" },
       to: "matt@x.com",
@@ -69,12 +69,13 @@ describe("compose", () => {
       clickRewrite: (u) => `https://t.acme.io/c?u=${u}`,
     });
     expect(e.html).toBe("");
-    expect(e.text).toContain("https://t.acme.io/u/abc");
-    expect(e.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+    expect(e.text).toContain("just reply “unsubscribe”");
+    expect(e.text).not.toContain("https://t.acme.io");
+    expect(e.headers).toEqual({});
     expect(e.messageId).toMatch(/^<.+@acme\.io>$/);
   });
 
-  it("threads follow-ups with Re: subject and tracks clicks except opt-out", () => {
+  it("threads follow-ups with Re: subject and tracks clicks", () => {
     const e = composeEmail({
       from: { name: "Mark", address: "mark@acme.io" },
       to: "matt@x.com",
@@ -87,7 +88,7 @@ describe("compose", () => {
     });
     expect(e.subject).toBe("RE: hello");
     expect(e.html).toContain("https://t.acme.io/c?u=https%3A%2F%2Facme.io");
-    expect(e.html).toContain('href="https://t.acme.io/u/abc"');
+    expect(e.html).not.toContain("https://t.acme.io/u/abc");
   });
 });
 
@@ -144,8 +145,7 @@ describe("espFromMx", () => {
     expect(e.text).not.toMatch(/localhost/);
     expect(e.html).toContain("just reply");
     expect(e.html).toContain('href="https://site.io"');
-    expect(e.headers["List-Unsubscribe"]).toBe("<mailto:m@x.com?subject=unsubscribe>");
-    expect(e.headers["List-Unsubscribe-Post"]).toBeUndefined();
+    expect(e.headers).toEqual({});
   });
 
   it("keeps only what the person wrote, not the quoted email", () => {
@@ -178,7 +178,7 @@ describe("espFromMx", () => {
       bodyHtml: "Hey sarah,<br><br>how are you<br><br><br>", signatureHtml: "Mara Johnson<br>Maplempss",
       optOut: { url: "https://t.acme.io/u/abc", text: "If you'd rather not hear from me, let me know" },
     });
-    expect(e.text).toBe("Hey sarah,\n\nhow are you\n\nMara Johnson\nMaplempss\nIf you'd rather not hear from me, let me know Opt-out (https://t.acme.io/u/abc)");
+    expect(e.text).toBe("Hey sarah,\n\nhow are you\n\nMara Johnson\nMaplempss\nIf you'd rather not hear from me, just reply “unsubscribe”.");
   });
 });
 
@@ -235,16 +235,16 @@ describe("buildQuoteHistory (Outlook-style, newest first)", () => {
   });
 });
 
-describe("opt-out link", () => {
+describe("opt-out line", () => {
   const base = { from: { name: "A", address: "a@example.com" }, to: "b@example.org", subject: "Hi", bodyHtml: "<p>Hello</p>", plainText: false };
-  it("writes the sentence, then the custom text as the one-click link", () => {
-    const e = composeEmail({ ...base, optOut: { url: "https://track.example.com/u/abc", text: "Opt-out" } });
-    expect(e.html).toContain('If you&#39;d rather not hear from me, let me know <a href="https://track.example.com/u/abc" style="text-decoration:none">Opt-out</a>');
-    expect(e.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
+  it("replaces the old \"let me know\" ending with the reply instruction", () => {
+    const e = composeEmail({ ...base, optOut: { url: "https://track.example.com/u/abc", lead: "If you'd rather not hear from me, let me know" } });
+    expect(e.text).toContain("If you'd rather not hear from me, just reply “unsubscribe”.");
+    expect(e.html).not.toContain("href");
   });
-  it("falls back to Opt-out when the text is left empty", () => {
-    const e = composeEmail({ ...base, optOut: { url: "https://track.example.com/u/abc", text: "  " } });
-    expect(e.html).toContain(">Opt-out</a>");
+  it("keeps a custom sentence", () => {
+    const e = composeEmail({ ...base, optOut: { lead: "Not relevant?" } });
+    expect(e.text).toContain("Not relevant? Just reply");
   });
 });
 

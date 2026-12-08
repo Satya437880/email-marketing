@@ -27,7 +27,7 @@ const settingsSchema = z.object({
   oooBufferDays: z.number().int().min(0).max(30),
   plainText: z.boolean(),
   espMatching: z.boolean(),
-  optOut: z.object({ enabled: z.boolean(), text: z.string().trim().max(200), lead: z.string().trim().max(200).optional() }),
+  optOut: z.object({ enabled: z.boolean(), text: z.string().trim().max(200), lead: z.string().trim().max(500).optional() }),
   trackOpens: z.boolean(),
   trackClicks: z.boolean(),
   cc: z.array(z.string().email()).max(5),

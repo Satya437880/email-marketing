@@ -279,7 +279,7 @@ export const DEFAULT_SEQUENCE_SETTINGS: SequenceSettings = {
   oooBufferDays: 2,
   plainText: false,
   espMatching: true,
-  optOut: { enabled: true, text: "Opt-out", lead: "If you'd rather not hear from me, let me know" },
+  optOut: { enabled: true, text: "Opt-out", lead: "If you'd rather not hear from me" },
   trackOpens: false,
   trackClicks: false,
   cc: [],
