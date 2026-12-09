@@ -235,6 +235,15 @@ describe("buildQuoteHistory (Outlook-style, newest first)", () => {
   });
 });
 
+describe("links", () => {
+  it("are not underlined, and keep their own style when they have one", () => {
+    const e = composeEmail({ from: { name: "A", address: "a@example.com" }, to: "b@example.org", subject: "Hi", plainText: false,
+      bodyHtml: '<a href="https://x.io">one</a> <a href="https://y.io" style="color:red">two</a>' });
+    expect(e.html).toContain('<a style="text-decoration:none" href="https://x.io">one</a>');
+    expect(e.html).toContain('<a href="https://y.io" style="color:red">two</a>');
+  });
+});
+
 describe("opt-out line", () => {
   const base = { from: { name: "A", address: "a@example.com" }, to: "b@example.org", subject: "Hi", bodyHtml: "<p>Hello</p>", plainText: false };
   it("replaces the old \"let me know\" ending with the reply instruction", () => {

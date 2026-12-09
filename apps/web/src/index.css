@@ -62,7 +62,7 @@
   .tab-active { @apply text-brand-700 border-brand-600; }
   .prose-mail p { margin: 0 0 .6em; }
   .prose-mail blockquote { @apply border-l-2 border-ink-200 pl-3 text-ink-500; }
-  .prose-mail a { @apply text-brand-700 underline; }
+  .prose-mail a { @apply text-brand-700 no-underline; }
 }
 
 /* Editor toolbar: icon-only dropdowns when the editor is narrow. */

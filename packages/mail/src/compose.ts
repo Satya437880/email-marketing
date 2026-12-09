@@ -83,6 +83,9 @@ export function composeEmail(input: ComposeInput): OutgoingEmail {
     html += `${hasSig ? "" : gap}<div style="margin:0;padding:0;font-size:10px;line-height:1.3;color:#888">${escapeHtml(lead)}${/[?!]$/.test(lead) ? " Just" : ", just"} reply “unsubscribe”.</div>`;
   }
 
+  // Links are not underlined (links that already carry their own style keep it).
+  html = html.replace(/<a\s(?![^>]*\bstyle=)(?=[^>]*\bhref=)/gi, '<a style="text-decoration:none" ');
+
   if (!input.plainText && input.clickRewrite && !isLocalUrl(input.clickRewrite("https://example.com"))) {
     const rewrite = input.clickRewrite;
     html = html.replace(/href="(https?:\/\/[^"]+)"/gi, (_whole, url: string) => `href="${escapeHtml(rewrite(url))}"`);

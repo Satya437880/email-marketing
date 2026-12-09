@@ -186,7 +186,7 @@ export function RichBody({ html, onChange, editorKey, variables, placeholder, to
     const url = safeUrl(linkUrl);
     if (!url) return toast("Enter a valid http(s) link", "error");
     const label = (linkText.trim() || saved.current?.toString() || url).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-    exec("insertHTML", `<a href="${url.replace(/"/g, "%22")}">${label}</a>`);
+    exec("insertHTML", `<a href="${url.replace(/"/g, "%22")}" style="text-decoration:none">${label}</a>`);
     setLinkOpen(false);
   };
   // Dropdowns and the colour picker steal focus, so remember the selection made inside the editor and restore it before formatting.
