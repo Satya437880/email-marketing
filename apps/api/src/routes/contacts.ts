@@ -469,6 +469,20 @@ export async function contactRoutes(app: FastifyInstance) {
     return row;
   });
 
+  // Renaming keeps the tag's contacts and its place in sequences; only the name changes.
+  app.patch("/v1/workspaces/:ws/tags/:id", async (req) => {
+    const p = params(req, idParams);
+    const b = body(req, z.object({ name: z.string().trim().min(1).max(60) }));
+    const workspaceId = wsId(req);
+    const tag = await db.query.tags.findFirst({ where: and(eq(tags.id, p.id), eq(tags.workspaceId, workspaceId)) });
+    if (!tag) notFound("Tag");
+    if (tag.name === b.name) return tag;
+    const clash = await db.query.tags.findFirst({ where: and(eq(tags.workspaceId, workspaceId), eq(tags.name, b.name)) });
+    if (clash) throw new HttpError(409, "tag_exists", "A tag with this name already exists");
+    const [row] = await db.update(tags).set({ name: b.name }).where(and(eq(tags.id, p.id), eq(tags.workspaceId, workspaceId))).returning();
+    return row;
+  });
+
   app.delete("/v1/workspaces/:ws/tags/:id", async (req) => {
     const p = params(req, idParams);
     const q = query(req, z.object({ withContacts: z.enum(["true", "false"]).optional() }));

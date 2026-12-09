@@ -760,6 +760,17 @@ function TagList() {
     onSuccess: () => { setName(""); qc.invalidateQueries({ queryKey: ["tags", ws] }); },
     onError: (e: Error) => toast(e.message, "error"),
   });
+  const [renaming, setRenaming] = useState<Tag | null>(null);
+  const [newName, setNewName] = useState("");
+  const rename = useMutation({
+    mutationFn: (v: { id: string; name: string }) => api(`/v1/workspaces/${ws}/tags/${v.id}`, { method: "PATCH", body: { name: v.name } }),
+    onSuccess: () => {
+      setRenaming(null);
+      toast("Tag renamed");
+      for (const key of ["tags", "contacts", "contact", "sequences", "sequence", "seq-contacts"]) qc.invalidateQueries({ queryKey: [key, ws] });
+    },
+    onError: (e: Error) => toast(e.message, "error"),
+  });
   const [deleting, setDeleting] = useState<Tag | null>(null);
   const del = useMutation({
     mutationFn: (v: { id: string; withContacts: boolean }) => api<{ deletedContacts: number }>(`/v1/workspaces/${ws}/tags/${v.id}${v.withContacts ? "?withContacts=true" : ""}`, { method: "DELETE" }),
@@ -786,12 +797,25 @@ function TagList() {
                   <td className="td font-medium"><span className="chip bg-brand-50 text-brand-700">{t.name}</span></td>
                   <td className="td">{t.contacts.toLocaleString()}</td>
                   <td className="td"><div className="flex flex-wrap gap-1">{t.sequences.map((s) => <span key={s.id} className="chip bg-ink-100 text-ink-600">{s.name} · {s.progress}%</span>)}{!t.sequences.length && <span className="text-ink-400 text-sm">—</span>}</div></td>
-                  <td className="td text-right"><button className="btn-ghost btn-sm" title="Delete this tag" aria-label={`Delete tag ${t.name}`} onClick={() => setDeleting(t)}><Trash2 size={14} /></button></td>
+                  <td className="td text-right whitespace-nowrap"><button className="btn-ghost btn-sm" title="Rename this tag" aria-label={`Rename tag ${t.name}`} onClick={() => { setRenaming(t); setNewName(t.name); }}><Pencil size={14} /></button><button className="btn-ghost btn-sm" title="Delete this tag" aria-label={`Delete tag ${t.name}`} onClick={() => setDeleting(t)}><Trash2 size={14} /></button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {renaming && (
+        <Modal open onClose={() => setRenaming(null)} title={`Rename tag "${renaming.name}"`} icon={<Pencil size={20} />}>
+          <div className="grid gap-3">
+            <input className="input" autoFocus maxLength={60} value={newName} onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && newName.trim() && newName.trim() !== renaming.name && rename.mutate({ id: renaming.id, name: newName.trim() })} />
+            <p className="text-xs text-ink-500">The contacts keep this tag and stay in their sequences. Only the name changes.</p>
+            <div className="flex justify-end gap-2">
+              <button className="btn-secondary" onClick={() => setRenaming(null)}>Cancel</button>
+              <button className="btn-primary" disabled={rename.isPending || !newName.trim() || newName.trim() === renaming.name} onClick={() => rename.mutate({ id: renaming.id, name: newName.trim() })}>Rename</button>
+            </div>
+          </div>
+        </Modal>
       )}
       {deleting && (
         <Modal open onClose={() => setDeleting(null)} title={`Delete tag "${deleting.name}"`} icon={<Trash2 size={20} />}>
