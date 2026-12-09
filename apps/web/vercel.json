@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://count-fragrance-europe-excess.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://count-fragrance-europe-excess.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://count-fragrance-europe-excess.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://innovations-rest-dosage-cork.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://innovations-rest-dosage-cork.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://innovations-rest-dosage-cork.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
