@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://colin-realty-por-pennsylvania.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://colin-realty-por-pennsylvania.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://colin-realty-por-pennsylvania.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://theory-pork-bosnia-virtually.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://theory-pork-bosnia-virtually.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://theory-pork-bosnia-virtually.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
