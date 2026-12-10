@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://elsewhere-bag-commissioner-digit.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://elsewhere-bag-commissioner-digit.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://elsewhere-bag-commissioner-digit.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://glow-honor-cartoons-gaps.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://glow-honor-cartoons-gaps.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://glow-honor-cartoons-gaps.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
