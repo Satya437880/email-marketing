@@ -48,19 +48,23 @@ const syncWorker = new Worker<{ mailboxId: string }>("sync", async (job) => {
 syncWorker.on("failed", (job, err) => log("sync_failed", { mailbox: job?.data.mailboxId, error: err.message }));
 
 let planning = false;
+// Give up on a tick that hangs (for example Redis not answering) so the next tick can run.
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`timed out after ${ms}ms`)), ms).unref())]);
+
 async function plan() {
   if (planning) return;
   planning = true;
   try {
-    const { jobs, stats } = await planTick();
+    const { jobs, stats } = await withTimeout(planTick(), 60_000);
     // One line on every tick, even when nothing is due. "sent" = emails queued for sending this tick.
     log("plan_tick", { due: stats.considered, sent: stats.send, skipped: (stats.reschedule ?? 0) + (stats.stop ?? 0) });
     // jobId makes enqueueing idempotent if a tick is retried.
-    await sendQueue.addBulk(jobs.map((data) => ({
+    await withTimeout(sendQueue.addBulk(jobs.map((data) => ({
       name: "send",
       data,
       opts: { jobId: `${data.sequenceContactId}-${data.stepIndex}-${Date.now()}`, attempts: SEND_ATTEMPTS, backoff: { type: "exponential", delay: 60_000 }, removeOnComplete: 1000, removeOnFail: 5000 },
-    })));
+    }))), 30_000);
   } catch (e) {
     log("plan_error", { error: String(e) });
   } finally {
