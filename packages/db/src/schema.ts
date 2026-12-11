@@ -476,3 +476,18 @@ export const SYSTEM_LABELS: { name: string; color: string; countsAs: "positive" 
   { name: "Out of office", color: "#94a3b8", countsAs: "neutral" },
   { name: "Unsubscribed", color: "#991b1b", countsAs: "negative" },
 ];
+
+// People named in a contact's automatic reply ("please contact Priya at ..."), waiting to be approved or skipped.
+export const referrals = pgTable("referrals", {
+  id: id(),
+  workspaceId: ws(),
+  sourceContactId: uuid("source_contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  email: text("email").notNull(),
+  firstName: text("first_name").notNull().default(""),
+  lastName: text("last_name").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  reason: text("reason").$type<"left" | "cover">().notNull().default("cover"),
+  snippet: text("snippet").notNull().default(""),
+  status: text("status").$type<"pending" | "added" | "skipped">().notNull().default("pending"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("referrals_ws_email").on(t.workspaceId, t.email)]);

@@ -1,8 +1,9 @@
 import { companies, contacts, db, events, mailboxes, messages, sequenceContacts, sequences, threads, workspaces } from "@outreach/db";
 import { alignToWindow, localDayKey } from "@outreach/engine";
-import { classifyInbound, classifyReplyIntent, fetchNewMessages, type FetchedMessage } from "@outreach/mail";
+import { classifyInbound, classifyReplyIntent, fetchNewMessages, LEFT_COMPANY, replyOwnText, type FetchedMessage } from "@outreach/mail";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { connectionFor } from "./mailbox";
+import { collectReferrals, mayNameSomeoneElse } from "./referrals";
 import { maybeCompleteSequence } from "./send";
 import { emitEvent } from "./webhooks";
 import { addDnc, labelId } from "./workspace";
@@ -131,6 +132,17 @@ export async function processInbound(mailbox: Mailbox, msg: FetchedMessage, now 
     });
     await bump("replies");
     for (const s of new Set(openScs.map((x) => x.sequenceId))) await maybeCompleteSequence(s);
+  }
+
+  // An automatic reply may name who to write to instead; they go on the review list (Contacts > From auto-replies).
+  if (kind.kind !== "unsubscribe" && mayNameSomeoneElse(msg)) {
+    await collectReferrals(wsId, contact, msg.text);
+    // The person has left: stop their sequence so a dead address is not emailed again.
+    if ((kind.kind === "auto_reply" || kind.kind === "out_of_office") && openScs.length && LEFT_COMPANY.test(replyOwnText(msg.text.replace(/\r\n/g, "\n")))) {
+      await db.update(sequenceContacts).set({ state: "finished", nextRunAt: null, lastError: "left_company" })
+        .where(inArray(sequenceContacts.id, openScs.map((s) => s.id)));
+      for (const s of new Set(openScs.map((x) => x.sequenceId))) await maybeCompleteSequence(s);
+    }
   }
 
   const labelRef = auto && label ? await labelId(wsId, label) : null;

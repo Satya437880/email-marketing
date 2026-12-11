@@ -1,0 +1,1 @@
+ALTER TABLE "referrals" ADD COLUMN "phone" text DEFAULT '' NOT NULL;

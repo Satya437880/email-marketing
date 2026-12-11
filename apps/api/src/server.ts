@@ -13,6 +13,7 @@ import { mailboxRoutes } from "./routes/mailboxes";
 import { oauthLoginRoutes } from "./routes/oauth-login";
 import { emailRoutes } from "./routes/emails";
 import { inviteRoutes } from "./routes/invites";
+import { referralRoutes } from "./routes/referrals";
 import { sequenceRoutes } from "./routes/sequences";
 import { trackingRoutes } from "./routes/tracking";
 import { workspaceRoutes } from "./routes/workspace";
@@ -84,6 +85,7 @@ await app.register(sequenceRoutes);
 await app.register(emailRoutes);
 await app.register(inviteRoutes);
 await app.register(inboxRoutes);
+await app.register(referralRoutes);
 await app.register(analyticsRoutes);
 await app.register(trackingRoutes);
 

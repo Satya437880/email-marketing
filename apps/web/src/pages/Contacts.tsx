@@ -5,6 +5,7 @@ import { ContactFiltersButton, contactFiltersToParam, NO_CONTACT_FILTERS, type C
 import { displayName, ImportColumn, nameProblems, variableName } from "./ImportColumn";
 import { fullLocation, isLocationPart } from "./contactLocation";
 import { SelectPeople } from "./SelectPeople";
+import { ReferralList } from "./Referrals";
 import { api, type Contact, type Paged, type SequenceRow, type Tag } from "../api";
 import { useWs } from "../App";
 import { cx, Empty, fmtDate, Modal, PageHeader, Pager, PortalMenu, Spinner, Tab, useToast } from "../ui";
@@ -15,7 +16,7 @@ const FIELD_OPTIONS = [
 ];
 
 export function ContactsPage() {
-  const [tab, setTab] = useState<"contacts" | "tags">("contacts");
+  const [tab, setTab] = useState<"contacts" | "tags" | "referrals">("contacts");
   const [importing, setImporting] = useState(false);
   const [single, setSingle] = useState(false);
   // The contact list fills the window and scrolls inside itself, so the line of column names stays in view.
@@ -28,8 +29,9 @@ export function ContactsPage() {
       </>}>
         <Tab active={tab === "contacts"} onClick={() => setTab("contacts")}>Contacts</Tab>
         <Tab active={tab === "tags"} onClick={() => setTab("tags")}>Tags</Tab>
+        <Tab active={tab === "referrals"} onClick={() => setTab("referrals")}>From auto-replies</Tab>
       </PageHeader>
-      <div className={cx("p-4 md:p-8", fill && "flex-1 min-h-0 flex flex-col !py-2")}>{tab === "contacts" ? <ContactList onImport={() => setImporting(true)} /> : <TagList />}</div>
+      <div className={cx("p-4 md:p-8", fill && "flex-1 min-h-0 flex flex-col !py-2")}>{tab === "contacts" ? <ContactList onImport={() => setImporting(true)} /> : tab === "tags" ? <TagList /> : <ReferralList />}</div>
       {importing && <ImportModal onClose={() => setImporting(false)} />}
       {single && <SingleContactModal onClose={() => setSingle(false)} />}
     </div>
