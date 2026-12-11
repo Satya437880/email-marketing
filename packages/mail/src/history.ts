@@ -26,15 +26,16 @@ function tidy(html: string): string {
   return flat.replace(TAIL_EMPTY, "").replace(RUN_EMPTY, '<div style="margin:0;padding:0"><br></div>').trim();
 }
 
-// Only what this message itself said: no wrapper, no opt-out line, no tracking pixel, and none of the history it quoted.
-function ownHtml(m: HistoryMessage): string {
+// Only what this message itself said: no wrapper, no tracking pixel, and none of the history it quoted. The opt-out line is kept
+// only on the original (oldest) email of the thread, so the conversation shows it once.
+function ownHtml(m: HistoryMessage, keepOptOut: boolean): string {
   if (m.direction === "out" && m.bodyHtml) {
     let h = m.bodyHtml.replace(/^[\s\S]*?line-height:1\.5">/i, "").replace(/<\/div><\/body><\/html>\s*$/i, "");
     // History added by this app, in either of its styles (Outlook-style block or the older "wrote:" quote), is cut off.
     const cut = [h.search(/<(?:hr|div) data-quote/i), h.search(/<div style="margin:0;padding:0">On [^<]*wrote:<\/div>\s*<blockquote/i)].filter((i) => i >= 0);
     if (cut.length) h = h.slice(0, Math.min(...cut));
     return tidy(h
-      .replace(/<div style="margin:0;padding:0;font-size:10px[^>]*>[\s\S]*?<\/div>/gi, "")
+      .replace(/<div style="margin:0;padding:0;font-size:10px[^>]*>[\s\S]*?<\/div>/gi, (line) => (keepOptOut ? line : ""))
       .replace(/<img[^>]*display:none[^>]*>/gi, ""));
   }
   // Mail from the contact: use the plain text, up to where their own mail app started quoting.
@@ -64,6 +65,7 @@ export function buildQuoteHistory(messages: HistoryMessage[], opts: { timeZone?:
   const newestFirst = [...messages].sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime());
   const htmlBlocks: string[] = [];
   const textBlocks: string[] = [];
+  const original = [...newestFirst].reverse().find((m) => m.direction === "out");
   for (const m of newestFirst) {
     // Like Outlook: "Name <address>", and when there is no name, 'address' <address>.
     const nameOf = (addr: string, own?: string) => own || opts.names?.[addr.toLowerCase()] || "";
@@ -77,7 +79,7 @@ export function buildQuoteHistory(messages: HistoryMessage[], opts: { timeZone?:
     const to = m.toAddress ? label(nameOf(m.toAddress), m.toAddress) : undefined;
     const sent = formatSent(m.sentAt, opts.timeZone);
     const subject = reSubject(m.subject);
-    const body = ownHtml(m);
+    const body = ownHtml(m, m === original);
     htmlBlocks.push(
       // The line is a top border on the header block, as Outlook writes it. Desktop Outlook often does not draw an <hr>.
       `<div data-quote style="margin:8px 0 0 0;border:0;border-top:solid #e1e1e1 1.0pt;padding:3pt 0 0 0">`

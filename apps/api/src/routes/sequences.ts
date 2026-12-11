@@ -593,7 +593,8 @@ export async function sequenceRoutes(app: FastifyInstance) {
       signatureHtml,
       plainText: settings.plainText,
       keepDataImages: true,
-      optOut,
+      // A reply in the thread never carries the line itself, even when the thread is hidden in the preview.
+      optOut: threaded ? null : optOut,
       thread: quote ? { inReplyTo: "x", references: [] } : undefined,
       quote,
     }) : undefined;

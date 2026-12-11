@@ -199,7 +199,8 @@ describe("buildQuoteHistory (Outlook-style, newest first)", () => {
     expect((q.html.match(/<b>From:<\/b>/g) ?? []).length).toBe(4);
     expect(q.html).toContain("<b>Subject:</b> RE: hi");
     expect(q.html).not.toContain("blockquote");
-    expect(q.html).not.toContain("opt out");
+    expect((q.html.match(/opt out here/g) ?? []).length).toBe(1); // kept on the original email only
+    expect(q.html.indexOf("opt out here")).toBeGreaterThan(q.html.indexOf("one"));
     expect(q.text).toContain("________________________________\nFrom: Rachel McKay\nSent: 17 November 2026 ");
   });
   it("shows the date like Outlook, in the sender's time zone", async () => {
@@ -232,6 +233,17 @@ describe("buildQuoteHistory (Outlook-style, newest first)", () => {
   it("returns nothing for an empty thread", async () => {
     const { buildQuoteHistory } = await import("./history");
     expect(buildQuoteHistory([])).toBeUndefined();
+  });
+});
+
+describe("opt-out line in follow-ups", () => {
+  it("is added to the fresh email only and stays in the quoted history", () => {
+    const base = { from: { name: "A", address: "a@example.com" }, to: "b@example.org", subject: "Hi", plainText: false, optOut: { lead: "Not relevant?" } };
+    const first = composeEmail({ ...base, bodyHtml: "<p>First</p>" });
+    const quote = buildQuoteHistory([{ direction: "out", fromName: "A", fromAddress: "a@example.com", toAddress: "b@example.org", subject: "Hi", sentAt: new Date(), bodyHtml: first.html, bodyText: first.text }]);
+    const next = composeEmail({ ...base, bodyHtml: "<p>Second</p>", thread: { inReplyTo: "<a@b>", references: ["<a@b>"] }, quote });
+    expect((next.text.match(/Not relevant\?/g) ?? []).length).toBe(1);
+    expect(next.text.indexOf("Not relevant?")).toBeGreaterThan(next.text.indexOf("First"));
   });
 });
 

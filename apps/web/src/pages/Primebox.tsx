@@ -464,8 +464,6 @@ function ThreadView({ id, labels, onBack }: { id: string; labels: Label[]; onBac
   const contactName = t.contact ? `${t.contact.firstName} ${t.contact.lastName}`.trim() || t.contact.email : "Unknown";
   // How many emails we sent in this conversation, who they went to, and how many replies came back.
   const sentMsgs = t.messages.filter((m) => m.direction === "out");
-  const replyCount = t.messages.length - sentMsgs.length;
-  const sentTo = [...new Set(sentMsgs.map((m) => m.toAddress))];
   const sentNumber = new Map(sentMsgs.map((m, k) => [m.id, k + 1]));
 
   return (
@@ -485,16 +483,7 @@ function ThreadView({ id, labels, onBack }: { id: string; labels: Label[]; onBac
         <div className="text-xs text-ink-500">Subject</div>
         <h2 className="text-base font-semibold text-ink-900 mt-0.5">{t.subject || "(no subject)"}</h2>
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-400 mt-1">
-          {t.contact?.companyName && <span>{t.contact.companyName}</span>}
-          {t.sequence && <span>Sequence: {t.sequence.name}</span>}
-          <span>Mailbox: {t.mailbox?.email}</span>
           {t.reminderAt && <span className="text-amber-700">Reminder {fmtDate(t.reminderAt, true)}</span>}
-        </div>
-        <div className="mt-3 max-w-3xl flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-ink-200 bg-ink-50/60 px-3 py-2 text-xs text-ink-700" data-testid="thread-summary">
-          <span><b className="text-ink-900">{sentMsgs.length}</b> email{sentMsgs.length === 1 ? "" : "s"} sent</span>
-          <span>to <b className="text-ink-900">{sentTo.length ? sentTo.join(", ") : (t.contact?.email ?? "-")}</b></span>
-          <span>from <b className="text-ink-900">{t.mailbox?.email}</b></span>
-          <span><b className="text-ink-900">{replyCount}</b> repl{replyCount === 1 ? "y" : "ies"} received</span>
         </div>
         <div className="max-w-3xl">
           {/* Newest first: the reply you need to answer is on top, the rest of the thread is underneath. */}

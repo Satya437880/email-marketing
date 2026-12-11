@@ -75,7 +75,8 @@ export function composeEmail(input: ComposeInput): OutgoingEmail {
   const leading = /^(\s|&nbsp;|<br\s*\/?>|<(div|p)>\s*(<br\s*\/?>)?\s*<\/\2>)+/i;
   if (input.signatureHtml?.replace(leading, "").trim()) html += `${gap}${input.signatureHtml.replace(leading, "")}`;
 
-  if (input.optOut) {
+  // Only a fresh email gets the line. A follow-up that quotes the thread already carries it on the original email.
+  if (input.optOut && !(input.thread && input.quote)) {
     // Older sequences ended the sentence with "let me know"; the reply instruction takes its place.
     const lead = (input.optOut.lead ?? "").trim().replace(/[,:;.]?\s*let me know\.?$/i, "").replace(/[,:;.]+$/, "") || "If you'd rather not hear from me";
     // Directly under the signature, no blank line (still one blank line after the body if there is no signature).
