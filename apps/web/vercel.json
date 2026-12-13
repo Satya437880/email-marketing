@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://shipped-swaziland-private-boot.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://shipped-swaziland-private-boot.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://shipped-swaziland-private-boot.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://huge-parameter-remember-schedule.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://huge-parameter-remember-schedule.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://huge-parameter-remember-schedule.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
