@@ -1,11 +1,11 @@
-import { emailDateRange, EmailFilterSidebar, EmailFiltersButton, emailFiltersToParam, NO_EMAIL_FILTERS, type EmailFilterState } from "./EmailFilters";
+import { emailDateRange, EmailFilterSidebar, EmailFiltersButton, emailFiltersToParam, NO_EMAIL_FILTERS, stepName, type EmailFilterState } from "./EmailFilters";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Clock, Mail, Pencil, Search, Send, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Clock, Eye, Mail, Pencil, RefreshCw, Search, Send, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api";
+import { api, type SequenceDetail } from "../api";
 import { useWs } from "../App";
-import { cx, Empty, fmtDate, fmtInZone, PagerBar, Spinner, useDebounced, useToast } from "../ui";
+import { cx, Empty, fmtDate, fmtInZone, Modal, PagerBar, SafeHtml, Spinner, useDebounced, useToast } from "../ui";
 
 interface EmailItem {
   id: string;
@@ -24,7 +24,66 @@ interface EmailItem {
   snippet: string;
   canSendNow: boolean;
 }
-interface EmailList { items: EmailItem[]; total: number; scheduled: number }
+interface StepCount { step: number; scheduled: number; sent: number }
+interface EmailList { items: EmailItem[]; total: number; scheduled: number; steps?: StepCount[] }
+
+const stepLabel = stepName;
+
+// How many emails are at each step, for whatever the filters and tabs currently show.
+function StepCounts({ steps, tab }: { steps: StepCount[]; tab: "all" | "scheduled" | "sent" }) {
+  if (!steps.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2 mb-3" aria-label="Emails by step">
+      {steps.map((s) => (
+        <div key={s.step} className="rounded-lg border border-ink-200 bg-surface px-3.5 py-2 min-w-[8.5rem]">
+          <div className="text-xs font-medium text-ink-500">{stepLabel(s.step)}</div>
+          <div className="mt-0.5 flex items-baseline gap-3 text-sm">
+            {tab !== "sent" && <span><b className="text-lg tabular-nums text-sky-700">{s.scheduled.toLocaleString()}</b> <span className="text-ink-500">scheduled</span></span>}
+            {tab !== "scheduled" && <span><b className="text-lg tabular-nums text-emerald-700">{s.sent.toLocaleString()}</b> <span className="text-ink-500">sent</span></span>}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// The email a scheduled contact will get, built the way it is sent: the step's wording filled in for that person, the
+// mailbox signature and the opt-out line, and for a follow-up the earlier emails underneath.
+function DraftPreview({ ws, email, onClose }: { ws: string; email: EmailItem; onClose: () => void }) {
+  const [nonce, setNonce] = useState(0);
+  const seq = useQuery({ queryKey: ["sequence", ws, email.sequenceId], queryFn: () => api<SequenceDetail>(`/v1/workspaces/${ws}/sequences/${email.sequenceId}`), enabled: !!email.sequenceId });
+  const emailSteps = (seq.data?.steps ?? []).filter((x) => x.type === "email");
+  const index = (email.step ?? 1) - 1;
+  const step = emailSteps[index];
+  const variant = step?.variants[0];
+  const earlier = emailSteps.slice(0, index).map((x) => ({ subject: x.variants[0]?.subject ?? "", bodyHtml: x.variants[0]?.bodyHtml ?? "" }));
+  // Same rule as the step editor: a follow-up with no saved choice replies in the thread when its subject is empty.
+  const mode = index > 0 ? (step?.threadMode ?? (variant?.subject.trim() ? "new" : "reply")) : "new";
+  const startSubject = [...earlier].reverse().find((x) => x.subject.trim())?.subject.trim() ?? "";
+  const subject = mode === "reply" ? "" : mode === "reply_new_subject" && variant?.subject.trim() && !/^re:/i.test(variant.subject.trim()) ? `RE: ${variant.subject.trim()}` : (variant?.subject ?? "");
+  const out = useQuery({
+    queryKey: ["draft-preview", ws, email.id, email.contactId, nonce, !!step],
+    enabled: !!step && !!email.contactId,
+    queryFn: () => api<{ subject: string; replySubject?: string; html: string }>(`/v1/workspaces/${ws}/preview`, {
+      body: { subject, bodyHtml: variant?.bodyHtml ?? "", replySubject: mode === "reply" ? startSubject : undefined, threaded: mode !== "new", earlier: mode !== "new" ? earlier : undefined, contactId: email.contactId, sequenceId: email.sequenceId },
+    }),
+  });
+  const shownSubject = out.data ? (out.data.subject || `RE: ${out.data.replySubject ?? startSubject}`.trimEnd()) : "";
+  return (
+    <Modal open onClose={onClose} title="Email draft" subtitle={`${stepLabel(email.step ?? 1)} · ${email.sequenceName ?? ""}`} wide
+      footer={<><button className="btn-secondary" onClick={() => setNonce((n) => n + 1)}><RefreshCw size={14} /> Refresh</button><button className="btn-primary" onClick={onClose}>Close</button></>}>
+      {seq.isLoading || out.isLoading ? <div className="py-10 grid place-items-center"><Spinner /></div>
+        : !step || out.isError || !out.data ? <p className="text-sm text-ink-600">This draft can't be shown right now. The sequence or its steps may have changed.</p> : (
+          <div className="text-sm">
+            <div><span className="font-semibold">To:</span> {email.name ? `${email.name} ` : ""}&lt;{email.email}&gt;</div>
+            <div className="mt-1"><span className="font-semibold">Subject:</span> {shownSubject || <span className="text-ink-400">(no subject)</span>}</div>
+            <div className="mt-4 rounded-xl border border-ink-200 p-4"><SafeHtml html={out.data.html} minHeight={140} /></div>
+            <p className="mt-3 text-xs text-ink-500">Wording that varies, such as {"{Hi|Hello}"}, is picked when the email goes out, so Refresh can show a different option.</p>
+          </div>
+        )}
+    </Modal>
+  );
+}
 
 const STATUS_STYLE: Record<EmailItem["status"], string> = {
   scheduled: "bg-sky-50 text-sky-700",
@@ -46,6 +105,7 @@ export function EmailsPage() {
   const [typed, setTyped] = useState("");
   const search = useDebounced(typed);
   const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState<EmailItem | null>(null);
   const [filters, setFilters] = useState<EmailFilterState>(NO_EMAIL_FILTERS);
   const filterParam = emailFiltersToParam(filters);
   const range = emailDateRange(filters.date);
@@ -108,9 +168,9 @@ export function EmailsPage() {
   const active: { key: string; label: string; clear: () => void }[] = [
     ...(tab !== "all" ? [{ key: "status", label: tab === "sent" ? "Sent" : "Scheduled", clear: () => { setTab("all"); setPage(1); } }] : []),
     ...(filters.date.preset ? [{ key: "date", label: DATE_LABEL[filters.date.preset], clear: () => { setFilters({ ...filters, date: { ...filters.date, preset: "" } }); setPage(1); } }] : []),
-    ...(["sequence", "tag", "mailbox", "dnc", "response"] as const).filter((k) => filters[k].values.length).map((k) => ({
+    ...(["step", "sequence", "tag", "mailbox", "dnc", "response"] as const).filter((k) => filters[k].values.length).map((k) => ({
       key: k,
-      label: `${{ sequence: "Sequence", tag: "Tag", mailbox: "Mailbox", dnc: "DNC", response: "Responses" }[k]}: ${filters[k].values.length} ${filters[k].mode === "exclude" ? "hidden" : "selected"}`,
+      label: `${{ step: "Step", sequence: "Sequence", tag: "Tag", mailbox: "Mailbox", dnc: "DNC", response: "Responses" }[k]}: ${filters[k].values.length} ${filters[k].mode === "exclude" ? "hidden" : "selected"}`,
       clear: () => { setFilters({ ...filters, [k]: { ...filters[k], values: [] } }); setPage(1); },
     })),
   ];
@@ -133,7 +193,7 @@ export function EmailsPage() {
       </div>
 
       <div className="flex flex-1 min-h-0">
-      {showFilters && <EmailFilterSidebar ws={ws} scheduledCount={list.data?.scheduled} value={filters} status={tab} applied={applied} onClear={reset} onApply={(f, st) => { setFilters(f); setTab(st); setPage(1); setPicked(new Set()); setApplied(true); }} />}
+      {showFilters && <EmailFilterSidebar ws={ws} scheduledCount={list.data?.scheduled} steps={list.data?.steps} value={filters} status={tab} applied={applied} onClear={reset} onApply={(f, st) => { setFilters(f); setTab(st); setPage(1); setPicked(new Set()); setApplied(true); }} />}
       <div className="flex-1 min-w-0 overflow-y-auto px-4 md:px-8 pt-0 pb-4">
         {active.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -164,6 +224,8 @@ export function EmailsPage() {
           </div>
         )}
 
+        {applied && !!list.data?.steps?.length && <StepCounts steps={list.data.steps} tab={tab} />}
+
         <div className={cx("card overflow-x-auto transition-opacity", list.isFetching && !list.isLoading && "opacity-70", !applied && "hidden")} aria-busy={list.isFetching}>
           {!applied ? (
             null
@@ -175,7 +237,7 @@ export function EmailsPage() {
           ) : (
             <table className="w-full table-fixed min-w-[720px]">
               <thead>
-                <tr><th scope="col" className="th w-12"><input type="checkbox" aria-label="Select all emails on this page" ref={(el) => { if (el) el.indeterminate = !allOnPage && items.some((m) => picked.has(keyOf(m))); }} checked={allOnPage} onChange={toggleAll} /></th><th className="th">Recipient</th><th className="th w-28">Status</th><th className="th w-44">Date</th><th className="th">Sequence</th><th className="th">Message</th><th className="th w-40 text-right">Actions</th></tr>
+                <tr><th scope="col" className="th w-12"><input type="checkbox" aria-label="Select all emails on this page" ref={(el) => { if (el) el.indeterminate = !allOnPage && items.some((m) => picked.has(keyOf(m))); }} checked={allOnPage} onChange={toggleAll} /></th><th className="th">Recipient</th><th className="th w-28">Status</th><th className="th w-44">Date</th><th className="th">Sequence</th><th className="th">Message</th><th className="th w-56 text-right">Actions</th></tr>
               </thead>
               <tbody>
                 {items.map((m) => (
@@ -199,6 +261,9 @@ export function EmailsPage() {
                     </td>
                     <td className="td text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
+                      {m.kind === "scheduled" && m.sequenceId && m.contactId && (
+                        <button className="btn-secondary btn-sm" title="See the email as it will be sent" onClick={() => setDraft(m)}><Eye size={14} /> Preview</button>
+                      )}
                       {m.kind === "scheduled" && (
                         <button className="btn-secondary btn-sm" disabled={!m.canSendNow || sendNow.isPending} title={m.canSendNow ? "Send this email as soon as possible" : "Resume the sequence to send"}
                           onClick={() => { if (confirm(`Send this email to ${m.email} now?`)) sendNow.mutate(m.id); }}>
@@ -219,6 +284,7 @@ export function EmailsPage() {
         </div>
       </div>
       </div>
+      {draft && <DraftPreview ws={ws} email={draft} onClose={() => setDraft(null)} />}
     </div>
   );
 }

@@ -7,6 +7,8 @@ import { z } from "zod";
 import { wsId } from "../auth";
 import { body, HttpError, idParams, notFound, params, query } from "../http";
 
+interface StepCount { step: number; scheduled: number; sent: number }
+
 interface EmailRow {
   id: string;
   kind: "scheduled" | "sent";
@@ -50,12 +52,13 @@ const CAP = 500;
 
 // The Filters panel on the Emails page: each filter is "include" (only these) or "exclude" (not these).
 const filterList = z.object({ mode: z.enum(["include", "exclude"]), values: z.array(z.string().max(100)).max(300) });
-const panelFilters = z.object({ sequence: filterList.optional(), tag: filterList.optional(), mailbox: filterList.optional(), dnc: filterList.optional(), response: filterList.optional() });
+const panelFilters = z.object({ sequence: filterList.optional(), tag: filterList.optional(), mailbox: filterList.optional(), dnc: filterList.optional(), response: filterList.optional(), step: filterList.optional() });
 
 // Column names of the table being filtered (fixed strings from this file, never user input).
-interface EmailRefs { contact: string; sequence: string; mailbox: string; email: string; state: string }
+interface EmailRefs { contact: string; sequence: string; mailbox: string; email: string; state: string; stepNo: string }
 
-function emailFilterSql(raw: string | undefined, workspaceId: string, r: EmailRefs): SQL {
+// withStep is off for the per-step counts, so every step stays in the count boxes while one is picked in the list.
+function emailFilterSql(raw: string | undefined, workspaceId: string, r: EmailRefs, withStep = true): SQL {
   if (!raw) return sql``;
   let f: z.infer<typeof panelFilters>;
   try { f = panelFilters.parse(JSON.parse(raw)); } catch { throw new HttpError(400, "bad_filters", "The filters could not be read"); }
@@ -67,7 +70,7 @@ function emailFilterSql(raw: string | undefined, workspaceId: string, r: EmailRe
     if (!cond) return sql`and false`;
     return l.mode === "exclude" ? sql`and not (${cond})` : sql`and (${cond})`;
   };
-  const contact = sql.raw(r.contact), sequence = sql.raw(r.sequence), mailbox = sql.raw(r.mailbox), email = sql.raw(r.email), state = sql.raw(r.state);
+  const contact = sql.raw(r.contact), sequence = sql.raw(r.sequence), mailbox = sql.raw(r.mailbox), email = sql.raw(r.email), state = sql.raw(r.state), stepNo = sql.raw(r.stepNo);
   const replied = sql`(${state} = 'replied' or exists (select 1 from events e where e.type = 'replied' and e.contact_id = ${contact} and e.sequence_id = ${sequence}))`;
   const onDnc = sql`exists (select 1 from dnc_entries d where d.workspace_id = ${workspaceId} and ((d.type = 'email' and d.value = lower(${email})) or (d.type = 'domain' and d.value = split_part(lower(${email}), '@', 2))))`;
   const responseCond: Record<string, SQL> = {
@@ -79,7 +82,8 @@ function emailFilterSql(raw: string | undefined, workspaceId: string, r: EmailRe
     ${apply(f.tag, (v) => (uuids(v).length ? sql`exists (select 1 from contact_tags ct where ct.contact_id = ${contact} and ct.tag_id in (${inList(v)}))` : null))}
     ${apply(f.mailbox, (v) => (uuids(v).length ? sql`${mailbox} in (${inList(v)})` : null))}
     ${apply(f.dnc, (v) => any(v.flatMap((x) => (x === "on" ? [onDnc] : x === "off" ? [sql`not ${onDnc}`] : []))))}
-    ${apply(f.response, (v) => any(v.flatMap((x) => (responseCond[x] ? [responseCond[x]!] : []))))}`;
+    ${apply(f.response, (v) => any(v.flatMap((x) => (responseCond[x] ? [responseCond[x]!] : []))))}
+    ${withStep ? apply(f.step, (v) => { const n = v.filter((x) => /^\d{1,3}$/.test(x)).map(Number); return n.length ? sql`${stepNo} in (${sql.join(n.map((i) => sql`${i}`), sql`, `)})` : null; }) : sql``}`;
 }
 
 export async function emailRoutes(app: FastifyInstance) {
@@ -89,6 +93,16 @@ export async function emailRoutes(app: FastifyInstance) {
     const workspaceId = wsId(req);
     const like = q.q ? `%${q.q}%` : null;
     const rows: EmailRow[] = [];
+
+    // The same conditions drive the list and the per-step counts, so the two always agree.
+    const dueWhere = (withStep: boolean) => sql`sc.workspace_id = ${workspaceId} and sc.state in ('queued', 'active', 'ooo') and sc.next_run_at is not null and sc.next_step is not null
+          ${like ? sql`and (c.email ilike ${like} or (c.first_name || ' ' || c.last_name) ilike ${like} or s.name ilike ${like})` : sql``}
+          ${q.from ? sql`and sc.next_run_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and sc.next_run_at <= ${q.to.toISOString()}` : sql``}
+          ${emailFilterSql(q.filters, workspaceId, { contact: "sc.contact_id", sequence: "sc.sequence_id", mailbox: "sc.assigned_mailbox_id", email: "c.email", state: "sc.state", stepNo: "(select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email' and x.position <= sc.next_step)" }, withStep)}`;
+    const sentWhere = (withStep: boolean) => sql`m.workspace_id = ${workspaceId} and m.direction = 'out'
+          ${like ? sql`and (m.to_address ilike ${like} or m.subject ilike ${like} or s.name ilike ${like} or (coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) ilike ${like})` : sql``}
+          ${q.from ? sql`and m.sent_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and m.sent_at <= ${q.to.toISOString()}` : sql``}
+          ${emailFilterSql(q.filters, workspaceId, { contact: "m.contact_id", sequence: "m.sequence_id", mailbox: "m.mailbox_id", email: "m.to_address", state: "(select sc2.state from sequence_contacts sc2 where sc2.contact_id = m.contact_id and sc2.sequence_id = m.sequence_id limit 1)", stepNo: "(case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end)" }, withStep)}`;
 
     if (q.status !== "sent") {
       const due = await db.execute<DueRow>(sql`
@@ -102,10 +116,7 @@ export async function emailRoutes(app: FastifyInstance) {
         join sequences s on s.id = sc.sequence_id
         left join sequence_steps st on st.sequence_id = sc.sequence_id and st.position = sc.next_step
         left join lateral (select subject, body_html from step_variants v where v.step_id = st.id order by label limit 1) v on true
-        where sc.workspace_id = ${workspaceId} and sc.state in ('queued', 'active', 'ooo') and sc.next_run_at is not null and sc.next_step is not null
-          ${like ? sql`and (c.email ilike ${like} or (c.first_name || ' ' || c.last_name) ilike ${like} or s.name ilike ${like})` : sql``}
-          ${q.from ? sql`and sc.next_run_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and sc.next_run_at <= ${q.to.toISOString()}` : sql``}
-          ${emailFilterSql(q.filters, workspaceId, { contact: "sc.contact_id", sequence: "sc.sequence_id", mailbox: "sc.assigned_mailbox_id", email: "c.email", state: "sc.state" })}
+        where ${dueWhere(true)}
         order by sc.next_run_at asc
         limit ${CAP}
       `) as unknown as DueRow[];
@@ -132,10 +143,7 @@ export async function emailRoutes(app: FastifyInstance) {
         left join contacts c on c.id = m.contact_id
         left join sequences s on s.id = m.sequence_id
         left join sequence_steps st on st.id = m.step_id
-        where m.workspace_id = ${workspaceId} and m.direction = 'out'
-          ${like ? sql`and (m.to_address ilike ${like} or m.subject ilike ${like} or s.name ilike ${like} or (coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) ilike ${like})` : sql``}
-          ${q.from ? sql`and m.sent_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and m.sent_at <= ${q.to.toISOString()}` : sql``}
-          ${emailFilterSql(q.filters, workspaceId, { contact: "m.contact_id", sequence: "m.sequence_id", mailbox: "m.mailbox_id", email: "m.to_address", state: "(select sc2.state from sequence_contacts sc2 where sc2.contact_id = m.contact_id and sc2.sequence_id = m.sequence_id limit 1)" })}
+        where ${sentWhere(true)}
         order by m.sent_at desc
         limit ${CAP}
       `) as unknown as SentRow[];
@@ -153,7 +161,32 @@ export async function emailRoutes(app: FastifyInstance) {
     const done = rows.filter((r) => r.kind === "sent").sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
     const all = [...upcoming, ...done];
     const start = (q.page - 1) * q.pageSize;
-    return { items: all.slice(start, start + q.pageSize), total: all.length, scheduled: upcoming.length };
+
+    // How many emails are at each step (1 = fresh, 2 = follow-up 1, and so on), counted over everything that matches,
+    // not just the page shown. Waiting emails count by the step they will send; sent ones by the step they were.
+    const counts = new Map<number, StepCount>();
+    const bump = (step: number | null, key: "scheduled" | "sent", n: number) => {
+      if (!step) return;
+      const row = counts.get(step) ?? { step, scheduled: 0, sent: 0 };
+      row[key] += n;
+      counts.set(step, row);
+    };
+    if (q.status !== "sent") {
+      const rowsByStep = await db.execute<{ step_no: number | null; n: number }>(sql`
+        select (select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email' and x.position <= sc.next_step) as step_no, count(*)::int as n
+        from sequence_contacts sc join contacts c on c.id = sc.contact_id join sequences s on s.id = sc.sequence_id
+        where ${dueWhere(false)} group by 1`) as unknown as { step_no: number | null; n: number }[];
+      for (const r of rowsByStep) bump(r.step_no, "scheduled", r.n);
+    }
+    if (q.status !== "scheduled") {
+      const rowsByStep = await db.execute<{ step_no: number | null; n: number }>(sql`
+        select case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no, count(*)::int as n
+        from messages m left join contacts c on c.id = m.contact_id left join sequences s on s.id = m.sequence_id left join sequence_steps st on st.id = m.step_id
+        where ${sentWhere(false)} group by 1`) as unknown as { step_no: number | null; n: number }[];
+      for (const r of rowsByStep) bump(r.step_no, "sent", r.n);
+    }
+    const steps = [...counts.values()].sort((a, b) => a.step - b.step);
+    return { items: all.slice(start, start + q.pageSize), total: all.length, scheduled: upcoming.length, steps };
   });
 
   // Manual send: moves a scheduled email to the front of the queue. It still goes out through the normal sender, so

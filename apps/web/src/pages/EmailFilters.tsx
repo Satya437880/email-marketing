@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CalendarDays, Check, ChevronDown, ChevronRight, Mail, MessageSquare, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { Ban, CalendarDays, Check, ChevronDown, ChevronRight, Layers, Mail, MessageSquare, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Mailbox, type SequenceRow, type Tag } from "../api";
 import { cx, PortalMenu } from "../ui";
 
 type Mode = "include" | "exclude";
 interface ListF { mode: Mode; values: string[] }
-type ListCat = "sequence" | "tag" | "mailbox" | "dnc" | "response";
+type ListCat = "sequence" | "tag" | "mailbox" | "dnc" | "response" | "step";
 type Cat = ListCat | "status" | "date";
 export type EmailStatus = "all" | "scheduled" | "sent";
 export interface DateF { preset: "" | "today" | "week" | "custom"; from: string; to: string }
@@ -15,10 +15,10 @@ export interface DateF { preset: "" | "today" | "week" | "custom"; from: string;
 export type EmailFilterState = Record<ListCat, ListF> & { date: DateF };
 
 const empty = (): ListF => ({ mode: "include", values: [] });
-export const NO_EMAIL_FILTERS: EmailFilterState = { sequence: empty(), tag: empty(), mailbox: empty(), dnc: empty(), response: empty(), date: { preset: "", from: "", to: "" } };
+export const NO_EMAIL_FILTERS: EmailFilterState = { sequence: empty(), tag: empty(), mailbox: empty(), dnc: empty(), response: empty(), step: empty(), date: { preset: "", from: "", to: "" } };
 
 const CATS: { key: ListCat; label: string }[] = [
-  { key: "sequence", label: "Sequence" }, { key: "tag", label: "Tag" }, { key: "mailbox", label: "Mailbox" }, { key: "dnc", label: "DNC" }, { key: "response", label: "Responses" },
+  { key: "sequence", label: "Sequence" }, { key: "tag", label: "Tag" }, { key: "mailbox", label: "Mailbox" }, { key: "dnc", label: "DNC" }, { key: "response", label: "Responses" }, { key: "step", label: "Step" },
 ];
 const STATUS_OPTIONS: { id: EmailStatus; label: string }[] = [{ id: "all", label: "All emails" }, { id: "scheduled", label: "Scheduled" }, { id: "sent", label: "Sent" }];
 const DATE_OPTIONS: { id: DateF["preset"]; label: string }[] = [{ id: "", label: "Any time" }, { id: "today", label: "Today" }, { id: "week", label: "This week" }, { id: "custom", label: "Pick days (calendar)" }];
@@ -42,6 +42,9 @@ export function emailDateRange(d: DateF): { from?: string; to?: string } {
   }
   return {};
 }
+// Email steps as people call them: the first email is "Fresh", the rest are follow-ups. Values are the step numbers (1, 2, 3 …).
+export const stepName = (n: number) => (n === 1 ? "Fresh" : `Follow-up ${n - 1}`);
+const stepOptions = (counts?: { step: number }[]) => Array.from({ length: Math.max(5, ...(counts ?? []).map((c) => c.step)) }, (_, i) => ({ id: String(i + 1), label: stepName(i + 1) }));
 const DNC_OPTIONS = [{ id: "on", label: "On the Do not contact list" }, { id: "off", label: "Not on the Do not contact list" }];
 const RESPONSE_OPTIONS = [
   { id: "replied", label: "Replied" }, { id: "no_reply", label: "No reply yet" }, { id: "bounced", label: "Bounced" },
@@ -70,7 +73,7 @@ export function EmailFiltersButton({ ws, value, onChange, status, onStatus }: { 
     cat === "sequence" ? (sequences.data ?? []).map((s) => ({ id: s.id, label: s.name }))
       : cat === "tag" ? (tags.data ?? []).map((t) => ({ id: t.id, label: t.name, note: `${t.contacts}` }))
         : cat === "mailbox" ? (mailboxes.data ?? []).map((m) => ({ id: m.id, label: m.email }))
-          : cat === "dnc" ? DNC_OPTIONS : RESPONSE_OPTIONS;
+          : cat === "step" ? stepOptions() : cat === "dnc" ? DNC_OPTIONS : RESPONSE_OPTIONS;
   const shown = options.filter((o) => o.label.toLowerCase().includes(search.trim().toLowerCase()));
   const lc = (isList ? cat : "sequence") as ListCat;
   const cur = value[lc];
@@ -131,7 +134,7 @@ export function EmailFiltersButton({ ws, value, onChange, status, onStatus }: { 
                   </div>
                 ) : (
                   <>
-                    {cat !== "dnc" && cat !== "response" && (
+                    {cat !== "dnc" && cat !== "response" && cat !== "step" && (
                       <div className="relative">
                         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-500" />
                         <input className="input h-11 pl-10 rounded-xl" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -165,7 +168,7 @@ export function EmailFiltersButton({ ws, value, onChange, status, onStatus }: { 
 }
 
 // The filters, always visible on the left of the Emails page. Tick what you want, see it listed under "Selected Filters", then Apply.
-export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applied, scheduledCount }: { ws: string; value: EmailFilterState; status: EmailStatus; onApply: (f: EmailFilterState, status: EmailStatus) => void; onClear: () => void; applied: boolean; scheduledCount?: number }) {
+export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applied, scheduledCount, steps }: { ws: string; value: EmailFilterState; status: EmailStatus; onApply: (f: EmailFilterState, status: EmailStatus) => void; onClear: () => void; applied: boolean; scheduledCount?: number; steps?: { step: number; scheduled: number; sent: number }[] }) {
   const sequences = useQuery({ queryKey: ["sequences", ws], queryFn: () => api<SequenceRow[]>(`/v1/workspaces/${ws}/sequences`) });
   const tags = useQuery({ queryKey: ["tags", ws], queryFn: () => api<Tag[]>(`/v1/workspaces/${ws}/tags`) });
   const mailboxes = useQuery({ queryKey: ["mailboxes", ws], queryFn: () => api<Mailbox[]>(`/v1/workspaces/${ws}/mailboxes`) });
@@ -189,17 +192,18 @@ export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applie
     cat === "sequence" ? sequences.data?.find((x) => x.id === id)?.name ?? "Sequence"
       : cat === "tag" ? tags.data?.find((x) => x.id === id)?.name ?? "Tag"
         : cat === "mailbox" ? mailboxes.data?.find((x) => x.id === id)?.email ?? "Mailbox"
-          : cat === "dnc" ? DNC_OPTIONS.find((x) => x.id === id)?.label ?? id : RESPONSE_OPTIONS.find((x) => x.id === id)?.label ?? id;
+          : cat === "step" ? stepName(Number(id)) : cat === "dnc" ? DNC_OPTIONS.find((x) => x.id === id)?.label ?? id : RESPONSE_OPTIONS.find((x) => x.id === id)?.label ?? id;
   const dateLabel = draft.date.preset === "today" ? "Today" : draft.date.preset === "week" ? "This Week"
     : draft.date.preset === "custom" ? ["Custom dates", [draft.date.from, draft.date.to].filter(Boolean).join(" to ")].filter(Boolean).join(": ") : "";
   const selected: string[] = [
     ...(dStatus !== "all" ? [dStatus === "sent" ? "Sent" : "Scheduled"] : []),
     ...(dateLabel ? [dateLabel] : []),
-    ...(["response", "dnc", "sequence", "tag", "mailbox"] as ListCat[]).flatMap((c) => draft[c].values.map((id) => nameOf(c, id))),
+    ...(["step", "response", "dnc", "sequence", "tag", "mailbox"] as ListCat[]).flatMap((c) => draft[c].values.map((id) => nameOf(c, id))),
   ];
 
+  const names = (cat: ListCat) => draft[cat].values.map((id) => nameOf(cat, id));
   const row = (kind: "radio" | "check", on: boolean, label: string, pick: () => void, opts: { note?: ReactNode; indent?: boolean } = {}) => (
-    <button key={label} onClick={pick} role={kind === "radio" ? "radio" : "checkbox"} aria-checked={on} className={cx("w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-sm text-left", opts.indent && "pl-7", on ? "bg-ink-100 text-ink-900 font-medium" : "text-ink-700 hover:bg-ink-50")}>
+    <button key={label} onClick={pick} role={kind === "radio" ? "radio" : "checkbox"} aria-checked={on} className={cx("w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-sm text-left transition-colors", opts.indent && "pl-7", on ? "bg-brand-50 text-brand-800 font-medium" : "text-ink-700 hover:bg-ink-50")}>
       {kind === "radio"
         ? <span className={cx("grid place-items-center w-4 h-4 rounded-full border shrink-0", on ? "border-brand-600" : "border-ink-300")}>{on && <span className="w-2 h-2 rounded-full bg-brand-600" />}</span>
         : <span className={cx("grid place-items-center w-4 h-4 rounded border shrink-0", on ? "bg-brand-600 border-brand-600 text-white" : "border-ink-300")}>{on && <Check size={11} strokeWidth={3} />}</span>}
@@ -207,15 +211,18 @@ export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applie
       {opts.note !== undefined && <span className="text-xs tabular-nums text-ink-500">{opts.note}</span>}
     </button>
   );
-  const dropdown = (key: string, icon: ReactNode, title: string, badge: number, body: ReactNode) => (
-    <div key={key} className="border-b border-ink-100 py-1.5">
-      <button className="w-full flex items-center gap-2 rounded-lg px-1.5 h-10 text-sm font-semibold text-ink-900 hover:bg-ink-50" aria-expanded={!!grp[key]} onClick={() => setGrp((g) => ({ ...g, [key]: !g[key] }))}>
-        {icon}
-        <span className="flex-1 text-left">{title}</span>
-        {badge > 0 && <span className="min-w-[20px] h-5 px-1 grid place-items-center rounded-md bg-brand-600 text-xs font-medium text-white">{badge}</span>}
-        <ChevronDown size={16} className={cx("text-ink-500 transition-transform", grp[key] && "rotate-180")} />
+  const dropdown = (key: string, icon: ReactNode, title: string, badge: number, body: ReactNode, picked: string[] = []) => (
+    <div key={key} className={cx("rounded-xl border transition-colors", badge > 0 ? "border-brand-200 bg-brand-50/40" : "border-ink-200 bg-surface", grp[key] && "shadow-sm")}>
+      <button className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-ink-50/70" aria-expanded={!!grp[key]} onClick={() => setGrp((g) => ({ ...g, [key]: !g[key] }))}>
+        <span className={cx("grid place-items-center w-8 h-8 rounded-lg shrink-0", badge > 0 ? "bg-brand-600 text-white" : "bg-ink-100 text-ink-600")}>{icon}</span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-semibold text-ink-900 truncate">{title}</span>
+          {!grp[key] && picked.length > 0 && <span className="block text-xs text-brand-700 truncate" title={picked.join(", ")}>{picked.join(", ")}</span>}
+        </span>
+        {badge > 0 && <span className="min-w-[20px] h-5 px-1.5 grid place-items-center rounded-full bg-brand-600 text-xs font-medium text-white tabular-nums">{badge}</span>}
+        <ChevronDown size={16} className={cx("text-ink-400 transition-transform shrink-0", grp[key] && "rotate-180")} />
       </button>
-      {grp[key] && <div className="pb-1.5 pt-0.5 pl-5 ml-2.5 border-l border-ink-100">{body}</div>}
+      {grp[key] && <div className="px-2 pb-2.5 pt-0.5 space-y-0.5">{body}</div>}
     </div>
   );
   const sub = (key: string, label: string, cat: ListCat, options: { id: string; label: string; note?: string }[], empty: string) => (
@@ -235,12 +242,22 @@ export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applie
 
   return (
     <aside className="hidden lg:flex flex-col min-h-0 w-64 shrink-0 border-r border-ink-200 bg-surface" aria-label="Email filters">
-      <div className="min-h-0 overflow-y-auto px-3.5 pt-6 pb-3">
+      <div className="min-h-0 overflow-y-auto px-3.5 pt-5 pb-3 space-y-2">
+        <div className="flex items-center justify-between px-1 pb-1">
+          <span className="text-base font-semibold text-ink-900">Filters</span>
+          {selected.length > 0 && <span className="text-xs text-ink-500">{selected.length} selected</span>}
+        </div>
         {dropdown("status", <Mail size={16} className="text-ink-500" />, "Email Status", dStatus !== "all" ? 1 : 0, <>
           {row("radio", dStatus === "all", "All Emails", () => setDStatus("all"))}
           {row("radio", dStatus === "scheduled", "Scheduled", () => setDStatus("scheduled"), { note: scheduledCount ?? 0 })}
           {row("radio", dStatus === "sent", "Sent", () => setDStatus("sent"))}
-        </>)}
+        </>, dStatus !== "all" ? [dStatus === "sent" ? "Sent" : "Scheduled"] : [])}
+
+        {dropdown("advanced", <SlidersHorizontal size={16} className="text-ink-500" />, "Advanced Filters", draft.sequence.values.length + draft.tag.values.length + draft.mailbox.values.length, <>
+          {sub("sequence", "Sequence", "sequence", (sequences.data ?? []).map((q) => ({ id: q.id, label: q.name })), "No sequences yet")}
+          {sub("tag", "Tag", "tag", (tags.data ?? []).map((t) => ({ id: t.id, label: t.name, note: `${t.contacts}` })), "No tags yet")}
+          {sub("mailbox", "Mailbox", "mailbox", (mailboxes.data ?? []).map((m) => ({ id: m.id, label: m.email })), "No mailboxes yet")}
+        </>, [...names("sequence"), ...names("tag"), ...names("mailbox")])}
 
         {dropdown("date", <CalendarDays size={16} className="text-ink-500" />, "Date Filter", draft.date.preset ? 1 : 0, <>
           {row("radio", draft.date.preset === "today", "Today", () => setDate("today"))}
@@ -252,32 +269,26 @@ export function EmailFilterSidebar({ ws, value, status, onApply, onClear, applie
               <div><label className="label">To</label><input type="date" className="input h-9" value={draft.date.to} min={draft.date.from || undefined} onChange={(e) => setDraft((d) => ({ ...d, date: { ...d.date, to: e.target.value } }))} /></div>
             </div>
           )}
-        </>)}
+        </>, dateLabel ? [dateLabel] : [])}
+
+        {dropdown("step", <Layers size={16} className="text-ink-500" />, "Email Step", draft.step.values.length, <>
+          {stepOptions(steps).map((o) => {
+            const c = steps?.find((x) => String(x.step) === o.id);
+            const n = dStatus === "sent" ? c?.sent : dStatus === "scheduled" ? c?.scheduled : (c?.scheduled ?? 0) + (c?.sent ?? 0);
+            return row("check", draft.step.values.includes(o.id), o.label, () => toggleList("step", o.id), { note: steps ? n ?? 0 : undefined });
+          })}
+        </>, names("step"))}
 
         {dropdown("response", <MessageSquare size={16} className="text-ink-500" />, "Response Status", draft.response.values.length, <>
           {RESPONSE_OPTIONS.map((o) => row("check", draft.response.values.includes(o.id), o.label, () => toggleList("response", o.id)))}
-        </>)}
+        </>, names("response"))}
 
         {dropdown("contact", <Ban size={16} className="text-ink-500" />, "Contact Status", draft.dnc.values.length, <>
           {DNC_OPTIONS.map((o) => row("check", draft.dnc.values.includes(o.id), o.label.replace("Do not contact", "Do Not Contact"), () => toggleList("dnc", o.id)))}
-        </>)}
-
-        {dropdown("advanced", <SlidersHorizontal size={16} className="text-ink-500" />, "Advanced Filters", draft.sequence.values.length + draft.tag.values.length + draft.mailbox.values.length, <>
-          {sub("sequence", "Sequence", "sequence", (sequences.data ?? []).map((q) => ({ id: q.id, label: q.name })), "No sequences yet")}
-          {sub("tag", "Tag", "tag", (tags.data ?? []).map((t) => ({ id: t.id, label: t.name, note: `${t.contacts}` })), "No tags yet")}
-          {sub("mailbox", "Mailbox", "mailbox", (mailboxes.data ?? []).map((m) => ({ id: m.id, label: m.email })), "No mailboxes yet")}
-        </>)}
+        </>, names("dnc"))}
       </div>
 
-      <div className="border-t border-ink-200 p-3.5 space-y-3 bg-surface">
-        <div>
-          <div className="text-sm font-semibold text-ink-900 mb-1.5">Selected Filters</div>
-          {selected.length ? (
-            <ul className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-              {selected.map((l, i) => <li key={`${l}-${i}`} title={l} className="inline-flex items-center gap-1 max-w-full rounded-full bg-brand-50 text-brand-800 border border-brand-200 text-xs pl-1.5 pr-2.5 h-6"><Check size={12} strokeWidth={3} className="shrink-0" /><span className="truncate">{l}</span></li>)}
-            </ul>
-          ) : <p className="text-sm text-ink-400">None yet</p>}
-        </div>
+      <div className="border-t border-ink-200 p-3.5 space-y-2.5 bg-surface shadow-[0_-4px_10px_-8px_rgba(0,0,0,0.25)]">
         {applied && changed && <p className="text-xs text-amber-700" role="status">You have changes that are not applied yet.</p>}
         <div className="grid grid-cols-2 gap-2">
           <button className="btn-primary" disabled={applied && !changed} onClick={() => onApply(draft, dStatus)}>Apply Filters</button>
