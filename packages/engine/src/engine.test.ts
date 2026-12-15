@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, nextEmailStep, nextUnsentEmailStep, remapPosition, orderDue, randomGapMs, pickMailbox, pickVariant, type EvaluateInput, type MailboxCandidate } from "./planner";
-import { alignToWindow, isInWindow, localDayKey, localParts, nextDayWindowStart, nextWindowStart, recalculateDue, type SendSchedule } from "./schedule";
+import { addSendingDays, alignToWindow, isInWindow, localDayKey, localParts, nextDayWindowStart, nextWindowStart, recalculateDue, type SendSchedule } from "./schedule";
 
 const toronto: SendSchedule = { timezone: "America/Toronto", days: [1, 2, 3, 4, 5], start: "08:00", end: "18:00" };
 
@@ -311,5 +311,34 @@ describe("fresh contacts per day", () => {
     // Monday goes to Tuesday 08:00 and Friday to Monday 08:00 (Toronto, UTC-5 in November).
     expect(nextDayWindowStart(new Date("2026-11-09T15:00:00Z"), toronto)).toEqual(new Date("2026-11-10T13:00:00Z"));
     expect(nextDayWindowStart(new Date("2026-11-13T15:00:00Z"), toronto)).toEqual(new Date("2026-11-16T13:00:00Z"));
+  });
+});
+
+describe("waits count sending days only", () => {
+  const sched = { timezone: "America/Toronto", days: [1, 2, 3, 4, 5], start: "05:00", end: "14:00" };
+  const day = (iso: string) => new Date(iso);
+  const wd = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: sched.timezone, weekday: "short" }).format(d);
+  it("Thursday + 2 is Monday, Friday + 2 is Tuesday, Monday + 2 is Wednesday", () => {
+    expect(wd(addSendingDays(day("2026-12-10T15:00:00Z"), 2, sched))).toBe("Mon");
+    expect(wd(addSendingDays(day("2026-12-11T15:00:00Z"), 2, sched))).toBe("Tue");
+    expect(wd(addSendingDays(day("2026-12-14T15:00:00Z"), 2, sched))).toBe("Wed");
+  });
+  it("calendar days are used when no schedule is given", () => {
+    const steps = [{ id: "a", type: "email" as const, delayDays: 0 }, { id: "d", type: "delay" as const, delayDays: 2 }, { id: "b", type: "email" as const, delayDays: 0 }];
+    expect(nextEmailStep(steps, 0, day("2026-12-11T15:00:00Z"))!.dueAt.toISOString()).toBe("2026-12-13T15:00:00.000Z");
+    expect(nextEmailStep(steps, 0, day("2026-12-11T15:00:00Z"), sched)!.dueAt.toISOString()).toBe("2026-12-15T15:00:00.000Z");
+  });
+});
+
+describe("holidays", () => {
+  const sched = { timezone: "America/Toronto", days: [1, 2, 3, 4, 5], start: "05:00", end: "14:00", skipDates: ["2026-12-25", "2027-01-01"] };
+  const wd = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: sched.timezone, weekday: "short", month: "numeric", day: "numeric" }).format(d);
+  it("sends nothing on a holiday and moves to the next sending day", () => {
+    expect(isInWindow(new Date("2026-12-25T15:00:00Z"), sched)).toBe(false);
+    expect(isInWindow(new Date("2026-12-24T15:00:00Z"), sched)).toBe(true);
+    expect(wd(nextWindowStart(new Date("2026-12-25T15:00:00Z"), sched)!)).toBe("Mon, 12/28");
+  });
+  it("a holiday does not count towards a wait", () => {
+    expect(wd(addSendingDays(new Date("2026-12-24T15:00:00Z"), 2, sched))).toBe("Tue, 12/29");
   });
 });

@@ -244,7 +244,7 @@ export const dncEntries = pgTable("dnc_entries", {
 }, (t) => [uniqueIndex("dnc_ws_type_value").on(t.workspaceId, t.type, t.value)]);
 
 export interface SequenceSettings {
-  schedule: { timezone: string; days: number[]; start: string; end: string; hours?: Record<string, { start: string; end: string }> };
+  schedule: { timezone: string; days: number[]; start: string; end: string; hours?: Record<string, { start: string; end: string }>; skipDates?: string[]; skipNames?: Record<string, string> };
   inSequencePriority: "new_first" | "followups_first";
   stopOnCompanyReply: boolean;
   sequentialWithinCompany: boolean;

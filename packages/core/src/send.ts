@@ -184,7 +184,7 @@ export async function executeSend(job: SendJob, opts: { trackingBaseUrl: string;
     throw err;
   }
 
-  const next = nextEmailStep(steps.map((s) => ({ id: s.id, type: s.type, delayDays: s.delayDays, delayMinutes: s.delayMinutes })), stepIndex, now);
+  const next = nextEmailStep(steps.map((s) => ({ id: s.id, type: s.type, delayDays: s.delayDays, delayMinutes: s.delayMinutes })), stepIndex, now, sequence.settings.schedule);
   await db.transaction(async (tx) => {
     if (!continueThread || !thread) {
       [thread] = await tx.insert(threads).values({

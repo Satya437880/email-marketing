@@ -16,6 +16,8 @@ const settingsSchema = z.object({
   schedule: z.object({
     timezone: z.string(), days: z.array(z.number().int().min(0).max(6)).min(1), start: hhmm, end: hhmm,
     hours: z.record(z.string().regex(/^[0-6]$/), z.object({ start: hhmm, end: hhmm })).optional(),
+    skipDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(200).optional(),
+    skipNames: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.string().trim().max(60)).optional(),
   }),
   language: z.string().max(40),
   productId: z.string().uuid().nullable(),

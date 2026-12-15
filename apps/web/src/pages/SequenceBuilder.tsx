@@ -819,6 +819,42 @@ function ScheduleDays({ schedule, onChange }: { schedule: SequenceSettings["sche
   );
 }
 
+const KNOWN_HOLIDAYS: Record<string, string> = { "12-25": "Christmas Day", "12-26": "Boxing Day", "01-01": "New Year's Day", "07-01": "Canada Day", "07-04": "Independence Day", "11-11": "Remembrance Day" };
+
+function HolidayDates({ schedule, onChange }: { schedule: SequenceSettings["schedule"]; onChange: (s: SequenceSettings["schedule"]) => void }) {
+  const dates = [...(schedule.skipDates ?? [])].sort();
+  const names = schedule.skipNames ?? {};
+  const [pick, setPick] = useState("");
+  const [label, setLabel] = useState("");
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: schedule.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const nameOf = (d: string) => names[d] || KNOWN_HOLIDAYS[d.slice(5)] || "";
+  const put = (nextDates: string[], nextNames: Record<string, string>) => {
+    const ds = [...new Set(nextDates)].sort();
+    onChange({ ...schedule, skipDates: ds, skipNames: Object.fromEntries(Object.entries(nextNames).filter(([d, n]) => ds.includes(d) && n)) });
+  };
+  const add = (d: string, name: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(d)) put([...dates, d], { ...names, [d]: name.trim() || nameOf(d) }); };
+  const show = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="date" className="input h-10 w-44" value={pick} min={today} onChange={(e) => setPick(e.target.value)} />
+        <input className="input h-10 w-56" placeholder={(pick && KNOWN_HOLIDAYS[pick.slice(5)]) || "Name, e.g. Good Friday (optional)"} maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />
+        <button type="button" className="btn-secondary h-10" disabled={!pick} onClick={() => { add(pick, label); setPick(""); setLabel(""); }}><Plus size={15} /> Add date</button>
+      </div>
+      {dates.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {dates.map((d) => (
+            <span key={d} className={cx("chip border", d < today ? "bg-ink-50 text-ink-400 border-ink-200" : "bg-brand-50 text-brand-700 border-brand-200")}>
+              {nameOf(d) ? `${nameOf(d)} · ${show(d)}` : show(d)}
+              <button type="button" aria-label={`Remove ${d}`} className="ml-1.5 hover:text-red-600" onClick={() => put(dates.filter((x) => x !== d), names)}><X size={13} /></button>
+            </span>
+          ))}
+        </div>
+      ) : <p className="text-xs text-ink-500">No holidays added. Emails go out on every active day above.</p>}
+    </div>
+  );
+}
+
 const tzLabel = (tz: string) => {
   try {
     const off = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
@@ -870,6 +906,10 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
           <p className="text-xs text-ink-500">Send windows are measured in this time zone.</p>
         </SettingsRow>
         {show("schedule") && <ScheduleDays schedule={st.schedule} onChange={(sc) => set("schedule", sc)} />}
+        <SettingsRow title="Holidays (no sending)" show={show("schedule")}>
+          <HolidayDates schedule={st.schedule} onChange={(sc) => set("schedule", sc)} />
+          <p className="text-xs text-ink-500">Nothing is sent on these dates, even on an active day. Waiting emails move to the next sending day, and follow-up waits skip them.</p>
+        </SettingsRow>
 
         <SettingsRow title="Priority among your sequences" show={show("settings")}>
           <select className="input h-10 max-w-xs" value={priority} onChange={(e) => setPriority(e.target.value as "high" | "regular")}>

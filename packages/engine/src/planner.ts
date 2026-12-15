@@ -1,5 +1,5 @@
 import { seededRandom } from "@outreach/mail";
-import { nextWindowStart, type SendSchedule } from "./schedule";
+import { addSendingDays, nextWindowStart, type SendSchedule } from "./schedule";
 
 export type Provider = "google" | "microsoft" | "smtp";
 
@@ -121,24 +121,30 @@ export interface Step {
 
 // Given the index of the step just completed (-1 before the first send), find the next email step
 // and when it is due. Delay steps between them add up.
-export function nextEmailStep(steps: Step[], afterIndex: number, from: Date): { index: number; dueAt: Date } | null {
-  let ms = 0;
+// Waits are counted in sending days when a schedule is given, so a weekend never uses up part of the wait.
+export function applyWait(from: Date, step: Step, schedule?: SendSchedule): Date {
+  const base = schedule ? addSendingDays(from, step.delayDays, schedule) : new Date(from.getTime() + step.delayDays * 86400000);
+  return new Date(base.getTime() + (step.delayMinutes ?? 0) * 60000);
+}
+
+export function nextEmailStep(steps: Step[], afterIndex: number, from: Date, schedule?: SendSchedule): { index: number; dueAt: Date } | null {
+  let at = from;
   for (let i = afterIndex + 1; i < steps.length; i++) {
     const step = steps[i]!;
-    if (step.type === "delay") ms += step.delayDays * 86400000 + (step.delayMinutes ?? 0) * 60000;
-    else return { index: i, dueAt: new Date(from.getTime() + ms) };
+    if (step.type === "delay") at = applyWait(at, step, schedule);
+    else return { index: i, dueAt: at };
   }
   return null;
 }
 
 // Like nextEmailStep, but never picks an email this contact has already been sent. Used when steps are added to a sequence that
 // contacts have finished: they carry on with the new emails, and a step that moved position is not sent twice.
-export function nextUnsentEmailStep(steps: Step[], afterIndex: number, sentStepIds: ReadonlySet<string>, from: Date): { index: number; dueAt: Date } | null {
-  let ms = 0;
+export function nextUnsentEmailStep(steps: Step[], afterIndex: number, sentStepIds: ReadonlySet<string>, from: Date, schedule?: SendSchedule): { index: number; dueAt: Date } | null {
+  let at = from;
   for (let i = afterIndex + 1; i < steps.length; i++) {
     const step = steps[i]!;
-    if (step.type === "delay") ms += step.delayDays * 86400000 + (step.delayMinutes ?? 0) * 60000;
-    else if (!sentStepIds.has(step.id)) return { index: i, dueAt: new Date(from.getTime() + ms) };
+    if (step.type === "delay") at = applyWait(at, step, schedule);
+    else if (!sentStepIds.has(step.id)) return { index: i, dueAt: at };
   }
   return null;
 }

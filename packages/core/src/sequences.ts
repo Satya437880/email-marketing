@@ -1,5 +1,5 @@
 import { db, sequenceContacts, sequences, sequenceSteps } from "@outreach/db";
-import { alignToWindow, nextEmailStep, nextUnsentEmailStep, recalculateDue, type SendSchedule } from "@outreach/engine";
+import { alignToWindow, applyWait, nextEmailStep, nextUnsentEmailStep, recalculateDue, type SendSchedule } from "@outreach/engine";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 async function firstEmailIndex(sequenceId: string) {
@@ -68,12 +68,11 @@ export async function retimeWaitingEmails(sequenceId: string, now = new Date()):
   for (const r of rows) {
     const target = steps[r.next_step];
     if (!target || target.type !== "email") continue;
-    let ms = 0;
+    let dueAt = new Date(r.base);
     for (let i = r.current_step + 1; i < r.next_step; i++) {
       const st = steps[i]!;
-      if (st.type === "delay") ms += st.delayDays * 86400000 + (st.delayMinutes ?? 0) * 60000;
+      if (st.type === "delay") dueAt = applyWait(dueAt, { id: st.id, type: st.type, delayDays: st.delayDays, delayMinutes: st.delayMinutes }, seq.settings.schedule);
     }
-    const dueAt = new Date(new Date(r.base).getTime() + ms);
     const at = alignToWindow(new Date(Math.max(dueAt.getTime(), now.getTime())), seq.settings.schedule);
     if (new Date(r.next_run_at).getTime() === at.getTime()) continue;
     await db.update(sequenceContacts).set({ nextRunAt: at, dueAt, lastError: null }).where(and(eq(sequenceContacts.id, r.id), eq(sequenceContacts.state, "active")));
@@ -102,7 +101,7 @@ export async function continueFinishedContacts(sequenceId: string, now = new Dat
   let resumed = 0;
   for (const r of rows) {
     // A contact who never received any email from this sequence starts at its first email, not partway through.
-    const next = nextUnsentEmailStep(steps, (r.sent ?? []).length ? r.current_step : -1, new Set(r.sent ?? []), new Date(r.base));
+    const next = nextUnsentEmailStep(steps, (r.sent ?? []).length ? r.current_step : -1, new Set(r.sent ?? []), new Date(r.base), seq.settings.schedule);
     if (!next) continue;
     const at = alignToWindow(new Date(Math.max(next.dueAt.getTime(), now.getTime())), seq.settings.schedule);
     const done = await db.update(sequenceContacts).set({ state: "active", nextStep: next.index, dueAt: next.dueAt, nextRunAt: at, lastError: null })

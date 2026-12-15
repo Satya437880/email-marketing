@@ -7,6 +7,10 @@ export interface SendSchedule {
   end: string;
   // Optional per-weekday hours (keys "0"–"6"); days without an entry use start/end.
   hours?: Record<string, { start: string; end: string }>;
+  // Dates (YYYY-MM-DD in the schedule's time zone) with no sending, such as public holidays.
+  skipDates?: string[];
+  // Optional names for those dates, keyed by date. Display only; the engine ignores them.
+  skipNames?: Record<string, string>;
 }
 
 export const DEFAULT_SCHEDULE: SendSchedule = { timezone: "UTC", days: [1, 2, 3, 4, 5], start: "08:00", end: "18:00" };
@@ -47,6 +51,7 @@ function dayHours(s: SendSchedule, weekday: number) {
 export function isInWindow(date: Date, s: SendSchedule): boolean {
   const { weekday, minutes } = localParts(date, s.timezone);
   if (!s.days.includes(weekday)) return false;
+  if (s.skipDates?.length && s.skipDates.includes(localDayKey(date, s.timezone))) return false;
   const h = dayHours(s, weekday);
   return minutes >= toMinutes(h.start) && minutes < toMinutes(h.end);
 }
@@ -58,7 +63,7 @@ export function nextWindowStart(from: Date, s: SendSchedule): Date | null {
   if (!s.days.some((d) => { const h = dayHours(s, d); return toMinutes(h.end) > toMinutes(h.start); })) return null;
   if (isInWindow(from, s)) return from;
   let t = Math.ceil(from.getTime() / STEP_MS) * STEP_MS;
-  const limit = from.getTime() + 8 * 86400000;
+  const limit = from.getTime() + (s.skipDates?.length ? 45 : 8) * 86400000;
   for (; t <= limit; t += STEP_MS) {
     if (isInWindow(new Date(t), s)) return new Date(t);
   }
@@ -74,6 +79,20 @@ export function alignToWindow(due: Date, s: SendSchedule): Date {
 // to the start of the next open window of the new schedule.
 export function recalculateDue(items: { dueAt: Date }[], s: SendSchedule, now: Date): Date[] {
   return items.map((i) => alignToWindow(new Date(Math.max(i.dueAt.getTime(), now.getTime())), s));
+}
+
+// Moves `from` forward by whole days, counting only days the schedule sends on (Thursday + 2 = Monday, Friday + 2 = Tuesday).
+// The time of day is kept; the result is later placed in the sending window by alignToWindow.
+export function addSendingDays(from: Date, days: number, s: SendSchedule): Date {
+  if (days <= 0 || s.days.length === 0) return new Date(from.getTime() + Math.max(days, 0) * 86400000);
+  let t = from.getTime();
+  let left = days;
+  for (let guard = 0; left > 0 && guard < 400; guard++) {
+    t += 86400000;
+    const d = new Date(t);
+    if (s.days.includes(localParts(d, s.timezone).weekday) && !s.skipDates?.includes(localDayKey(d, s.timezone))) left--;
+  }
+  return new Date(t);
 }
 
 // The first sending time on a later day than `from`, in the schedule's time zone.

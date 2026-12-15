@@ -44,7 +44,7 @@ export interface Contact {
 export interface Tag { id: string; name: string; contacts: number; sequences: { id: string; name: string; progress: number }[] }
 
 export interface SequenceSettings {
-  schedule: { timezone: string; days: number[]; start: string; end: string; hours?: Record<string, { start: string; end: string }> };
+  schedule: { timezone: string; days: number[]; start: string; end: string; hours?: Record<string, { start: string; end: string }>; skipDates?: string[]; skipNames?: Record<string, string> };
   inSequencePriority: "new_first" | "followups_first";
   stopOnCompanyReply: boolean; sequentialWithinCompany: boolean; companyLimit: number | null;
   oooAutoResume: boolean; oooBufferDays: number; plainText: boolean; espMatching: boolean;
