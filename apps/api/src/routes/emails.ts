@@ -122,13 +122,14 @@ export async function emailRoutes(app: FastifyInstance) {
       `) as unknown as DueRow[];
       for (const r of due) {
         const vars = { first_name: r.first_name, last_name: r.last_name, company: r.company_name, company_name: r.company_name, title: r.title, email: r.email };
-        const subject = r.subject ? render(r.subject, vars, { seed: r.id }) : "";
+        const rotate = { key: r.contact_id, index: Math.max(0, r.step_no - 1) };
+        const subject = r.subject ? render(r.subject, vars, { seed: r.id, rotate }) : "";
         const plain = (r.body_html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
         const paused = r.seq_status !== "active" || r.state === "ooo";
         rows.push({
           id: r.id, kind: "scheduled", status: paused ? "paused" : "scheduled", at: new Date(r.next_run_at).toISOString(), timezone: r.tz, contactId: r.contact_id,
           email: r.email, name: `${r.first_name} ${r.last_name}`.trim(), sequenceId: r.seq_id, sequenceName: r.seq_name, step: r.step_no, steps: r.step_total,
-          subject: subject || "Replies in the same thread", snippet: render(plain, vars, { seed: r.id }).slice(0, 160), canSendNow: !paused,
+          subject: subject || "Replies in the same thread", snippet: render(plain, vars, { seed: r.id, rotate }).slice(0, 160), canSendNow: !paused,
         });
       }
     }

@@ -101,8 +101,11 @@ export async function executeSend(job: SendJob, opts: { trackingBaseUrl: string;
   }
   const vars = contactVariables(contact, mailbox);
   const seed = `${sc.id}:${step.id}`;
-  const renderedSubject = render(variant.subject, vars, { seed: `${seed}:s` }).trim();
-  const bodyHtml = render(variant.bodyHtml, vars, { seed, html: true });
+  // Which email of the sequence this is (0 = the first). Greetings like {{Hi|Hello|Hey}} move to the next option with each email.
+  const emailNo = steps.slice(0, stepIndex + 1).filter((x) => x.type === "email").length - 1;
+  const rotate = { key: contact.id, index: emailNo };
+  const renderedSubject = render(variant.subject, vars, { seed: `${seed}:s`, rotate }).trim();
+  const bodyHtml = render(variant.bodyHtml, vars, { seed, html: true, rotate });
 
   // Each email step chooses how it is threaded: "new" starts a new thread, "reply" replies in the existing thread with the same subject,
   // and "reply_new_subject" replies in the existing thread under a new subject. A step with no choice keeps the older rule: an empty
@@ -139,7 +142,7 @@ export async function executeSend(job: SendJob, opts: { trackingBaseUrl: string;
     const firstEmail = steps.find((s) => s.type === "email");
     if (firstEmail && firstEmail.id !== step.id) {
       const [v] = await db.select().from(stepVariants).where(eq(stepVariants.stepId, firstEmail.id)).orderBy(asc(stepVariants.label)).limit(1);
-      if (v) openerSubject = render(v.subject, vars, { seed: `${seed}:s0` }).trim();
+      if (v) openerSubject = render(v.subject, vars, { seed: `${seed}:s0`, rotate: { key: contact.id, index: 0 } }).trim();
     }
   }
   const subject = keepSubject && thread ? thread.subject : renderedSubject || openerSubject || "(no subject)";

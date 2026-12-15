@@ -65,7 +65,7 @@ function DraftPreview({ ws, email, onClose }: { ws: string; email: EmailItem; on
     queryKey: ["draft-preview", ws, email.id, email.contactId, nonce, !!step],
     enabled: !!step && !!email.contactId,
     queryFn: () => api<{ subject: string; replySubject?: string; html: string }>(`/v1/workspaces/${ws}/preview`, {
-      body: { subject, bodyHtml: variant?.bodyHtml ?? "", replySubject: mode === "reply" ? startSubject : undefined, threaded: mode !== "new", earlier: mode !== "new" ? earlier : undefined, contactId: email.contactId, sequenceId: email.sequenceId },
+      body: { subject, bodyHtml: variant?.bodyHtml ?? "", replySubject: mode === "reply" ? startSubject : undefined, threaded: mode !== "new", earlier: mode !== "new" ? earlier : undefined, contactId: email.contactId, sequenceId: email.sequenceId, stepIndex: index },
     }),
   });
   const shownSubject = out.data ? (out.data.subject || `RE: ${out.data.replySubject ?? startSubject}`.trimEnd()) : "";

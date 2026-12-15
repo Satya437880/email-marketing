@@ -536,7 +536,7 @@ export function EmailEditor({ stepName, onStepName, subject, onSubject, bodyHtml
         </div>
       )}
       </div>
-      <PreviewPane ws={ws} subject={canReply && threadMode === "reply" ? "" : canReply && threadMode === "reply_new_subject" && subject.trim() && !/^re:/i.test(subject.trim()) ? `RE: ${subject.trim()}` : subject} bodyHtml={bodyHtml} replySubject={canReply && threadMode === "reply" ? (replySubject ?? "") : undefined} threaded={canReply && threadMode !== "new"} earlier={canReply ? earlier : undefined} />
+      <PreviewPane ws={ws} subject={canReply && threadMode === "reply" ? "" : canReply && threadMode === "reply_new_subject" && subject.trim() && !/^re:/i.test(subject.trim()) ? `RE: ${subject.trim()}` : subject} bodyHtml={bodyHtml} replySubject={canReply && threadMode === "reply" ? (replySubject ?? "") : undefined} threaded={canReply && threadMode !== "new"} earlier={canReply ? earlier : undefined} stepIndex={earlier?.length ?? 0} />
       {showSpam && (
         <aside className="relative min-w-0 p-4 border-t border-ink-100 xl:border-t-0" aria-label="Spam check">
           <button className="absolute right-2 top-2 text-ink-500 hover:text-ink-800" aria-label="Close spam check" onClick={() => setShowSpam(false)}><X size={16} /></button>
@@ -560,14 +560,14 @@ export function EmailEditor({ stepName, onStepName, subject, onSubject, bodyHtml
         )}
       </div>
 
-      {preview && <PreviewModal ws={ws} subject={canReply && threadMode === "reply" ? "" : subject} bodyHtml={bodyHtml} threaded={canReply && threadMode !== "new"} earlier={canReply && threadMode !== "new" ? earlier : undefined} onClose={() => setPreview(false)} />}
+      {preview && <PreviewModal ws={ws} subject={canReply && threadMode === "reply" ? "" : subject} bodyHtml={bodyHtml} threaded={canReply && threadMode !== "new"} earlier={canReply && threadMode !== "new" ? earlier : undefined} stepIndex={earlier?.length ?? 0} onClose={() => setPreview(false)} />}
       {saveTpl && <SaveTemplateModal ws={ws} subject={subject} bodyHtml={bodyHtml} onClose={() => setSaveTpl(false)} onSaved={() => qc.invalidateQueries({ queryKey: ["templates", ws] })} />}
     </div>
   );
 }
 
 // Live preview beside the draft: the email as one contact would receive it, with their details filled in.
-function PreviewPane({ ws, subject, bodyHtml, replySubject, earlier, threaded }: { ws: string; subject: string; bodyHtml: string; replySubject?: string; threaded?: boolean; earlier?: { subject: string; bodyHtml: string }[] }) {
+function PreviewPane({ ws, subject, bodyHtml, replySubject, earlier, threaded, stepIndex }: { stepIndex?: number; ws: string; subject: string; bodyHtml: string; replySubject?: string; threaded?: boolean; earlier?: { subject: string; bodyHtml: string }[] }) {
   // Inside the sequence builder the preview uses that sequence's saved opt-out setting.
   const { id: sequenceId } = useParams();
   const contacts = useQuery({ queryKey: ["contacts", ws, "preview-picker"], queryFn: () => api<Paged<Contact>>(`/v1/workspaces/${ws}/contacts?pageSize=100`) });
@@ -584,13 +584,13 @@ function PreviewPane({ ws, subject, bodyHtml, replySubject, earlier, threaded }:
     let live = true;
     setLoading(true);
     const t = setTimeout(() => {
-      api<{ subject: string; replySubject?: string; html: string; contact: { id: string; email: string } | null }>(`/v1/workspaces/${ws}/preview`, { body: { subject, bodyHtml, replySubject, threaded, earlier: showThread ? earlier : undefined, contactId: contactId || undefined, sequenceId } })
+      api<{ subject: string; replySubject?: string; html: string; contact: { id: string; email: string } | null }>(`/v1/workspaces/${ws}/preview`, { body: { subject, bodyHtml, replySubject, threaded, earlier: showThread ? earlier : undefined, contactId: contactId || undefined, sequenceId, stepIndex } })
         .then((r) => { if (live) setData(r); })
         .catch(() => { if (live) setData(null); })
         .finally(() => { if (live) setLoading(false); });
     }, 400);
     return () => { live = false; clearTimeout(t); };
-  }, [ws, subject, bodyHtml, replySubject, threaded, JSON.stringify(earlier ?? []), showThread, contactId, nonce]);
+  }, [ws, subject, bodyHtml, replySubject, threaded, JSON.stringify(earlier ?? []), showThread, contactId, nonce, stepIndex]);
 
   const list = contacts.data?.items ?? [];
   const nameOf = (c: Contact) => `${c.firstName} ${c.lastName}`.trim() || c.email;
@@ -640,14 +640,14 @@ function PreviewPane({ ws, subject, bodyHtml, replySubject, earlier, threaded }:
   );
 }
 
-function PreviewModal({ ws, subject, bodyHtml, threaded, earlier, onClose }: { ws: string; subject: string; bodyHtml: string; threaded?: boolean; earlier?: { subject: string; bodyHtml: string }[]; onClose: () => void }) {
+function PreviewModal({ ws, subject, bodyHtml, threaded, earlier, stepIndex, onClose }: { stepIndex?: number; ws: string; subject: string; bodyHtml: string; threaded?: boolean; earlier?: { subject: string; bodyHtml: string }[]; onClose: () => void }) {
   const { id: sequenceId } = useParams();
   const toast = useToast();
   const mailboxes = useQuery({ queryKey: ["mailboxes", ws], queryFn: () => api<Mailbox[]>(`/v1/workspaces/${ws}/mailboxes`) });
   const [to, setTo] = useState("");
   const [mailboxId, setMailboxId] = useState("");
   const send = useMutation({
-    mutationFn: () => api(`/v1/workspaces/${ws}/send-test`, { body: { mailboxId: mailboxId || mailboxes.data?.[0]?.id, to, subject, bodyHtml, threaded, earlier, sequenceId } }),
+    mutationFn: () => api(`/v1/workspaces/${ws}/send-test`, { body: { mailboxId: mailboxId || mailboxes.data?.[0]?.id, to, subject, bodyHtml, threaded, earlier, stepIndex, sequenceId } }),
     onSuccess: () => { toast(`Preview sent to ${to}`); onClose(); },
     onError: (e: Error) => toast(e.message, "error"),
   });

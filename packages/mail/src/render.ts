@@ -1,5 +1,6 @@
 // Template syntax:
-//   {{Hi|Hello|Hey}}         spintax: one option is chosen per contact
+//   {{Hi|Hello|Hey}}         spintax: one option is chosen per contact. With `rotate`, the first email starts at an option that is
+//                            fixed for the contact and each later email uses the next option in the list, wrapping round.
 //   {{first_name}}           variable
 //   {{first_name:there}}     variable with fallback when empty
 // Spintax can nest and options may contain variables.
@@ -9,6 +10,9 @@ export type Variables = Record<string, string | number | null | undefined>;
 export interface RenderOptions {
   seed: string;
   html?: boolean;
+  // key = who the email is for (the contact), index = which email of the sequence this is (0 = first). Spintax then rotates in order
+  // instead of choosing at random, so the same contact never gets the same option twice in a row.
+  rotate?: { key: string; index: number };
 }
 
 const TOKEN = /\{\{([^{}]*)\}\}/;
@@ -62,7 +66,8 @@ export function render(template: string, vars: Variables, opts: RenderOptions): 
     let replacement: string;
     if (inner.includes("|")) {
       const options = inner.split("|");
-      replacement = options[Math.floor(rand() * options.length)] ?? "";
+      const pick = opts.rotate ? (hashSeed(`${opts.rotate.key}|${inner}`) + opts.rotate.index) % options.length : Math.floor(rand() * options.length);
+      replacement = options[pick] ?? "";
     } else {
       const sep = inner.indexOf(":");
       const name = normalizeVarName(sep === -1 ? inner : inner.slice(0, sep));

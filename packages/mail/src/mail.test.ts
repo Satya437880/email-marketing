@@ -299,3 +299,27 @@ describe("removal requests in replies", () => {
     expect(kind("Sounds good.\n\nFrom: Sam <s@y.com>\nPlease remove me")).toBe("reply");
   });
 });
+
+describe("spintax rotation across a sequence", () => {
+  const greeting = "{{Hi|Hello|Hey|Dear}} {{first_name}},";
+  const at = (key: string, index: number) => render(greeting, { first_name: "Sam" }, { seed: "x", rotate: { key, index } }).split(" ")[0];
+  const order = ["Hi", "Hello", "Hey", "Dear"];
+
+  it("each email uses the next option and wraps round", () => {
+    for (const key of ["c1", "c2", "c3", "c4", "c5"]) {
+      const start = order.indexOf(at(key, 0)!);
+      expect(start).toBeGreaterThanOrEqual(0);
+      for (let i = 1; i < 6; i++) expect(at(key, i)).toBe(order[(start + i) % 4]);
+    }
+  });
+  it("the same contact and email number always gets the same greeting", () => {
+    expect(at("c1", 2)).toBe(at("c1", 2));
+  });
+  it("different contacts do not all start on the same option", () => {
+    const firsts = new Set(Array.from({ length: 40 }, (_, i) => at(`contact-${i}`, 0)));
+    expect(firsts.size).toBeGreaterThan(1);
+  });
+  it("without rotation it still picks at random from the options", () => {
+    expect(order).toContain(render(greeting, { first_name: "Sam" }, { seed: "abc" }).split(" ")[0]);
+  });
+});
