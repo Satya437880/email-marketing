@@ -33,7 +33,7 @@ export async function sendReply(input: ReplyInput, now = new Date()) {
   if (!to) throw new Error("No recipient for this thread");
 
   // Variables such as {{first_name}} are filled in for the person receiving the reply.
-  let body = contact ? render(input.bodyHtml, contactVariables(contact, mailbox), { seed: `${thread.id}:${now.getTime()}`, html: true }) : input.bodyHtml;
+  let body = contact ? render(input.bodyHtml, contactVariables(contact, mailbox, { at: now, timeZone: mailbox.timezone }), { seed: `${thread.id}:${now.getTime()}`, html: true }) : input.bodyHtml;
   // The whole conversation, newest first, in the same Outlook style as sequence emails.
   const history = input.includeHistory && last ? buildQuoteHistory(await db.select().from(messages).where(eq(messages.threadId, thread.id)), { timeZone: mailbox.timezone, names: { [mailbox.email.toLowerCase()]: mailbox.fromName, ...(contact ? { [contact.email.toLowerCase()]: `${contact.firstName} ${contact.lastName}`.trim() } : {}) } }) : undefined;
 

@@ -9,11 +9,11 @@ import { cx, Modal, SafeHtml, useToast } from "./ui";
 
 export const VARIABLES = [
   { v: "first_name", l: "First name" }, { v: "last_name", l: "Last name" }, { v: "company", l: "Company" },
-  { v: "title", l: "Job title" }, { v: "sender_first_name", l: "Sender first name" }, { v: "sender_name", l: "Sender full name" },
+  { v: "title", l: "Job title" }, { v: "time_greeting", l: "Good morning / afternoon / evening" }, { v: "sender_first_name", l: "Sender first name" }, { v: "sender_name", l: "Sender full name" },
 ];
 
 export const SUBJECT_VARIABLES = [
-  "first_name", "last_name", "email", "sender_first_name", "sender_full_name", "mailbox_domain", "company", "sequence_name",
+  "first_name", "last_name", "time_greeting", "email", "sender_first_name", "sender_full_name", "mailbox_domain", "company", "sequence_name",
   "weekday_today", "weekday_yesterday", "weekday_tomorrow", "weekday+2", "weekday+3", "weekday+4", "weekday+5",
   "data_list", "industry", "Company Name", "Industry",
 ];

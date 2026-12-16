@@ -1,4 +1,4 @@
-import { MANUAL_SEND_MAX, sendManualEmails } from "@outreach/core";
+import { MANUAL_SEND_MAX, sendManualEmails, timeGreeting } from "@outreach/core";
 import { db } from "@outreach/db";
 import { render } from "@outreach/mail";
 import { sql, type SQL } from "drizzle-orm";
@@ -121,7 +121,7 @@ export async function emailRoutes(app: FastifyInstance) {
         limit ${CAP}
       `) as unknown as DueRow[];
       for (const r of due) {
-        const vars = { first_name: r.first_name, last_name: r.last_name, company: r.company_name, company_name: r.company_name, title: r.title, email: r.email };
+        const vars = { first_name: r.first_name, last_name: r.last_name, company: r.company_name, company_name: r.company_name, title: r.title, email: r.email, time_greeting: timeGreeting(new Date(r.next_run_at), r.tz ?? "UTC") };
         const rotate = { key: r.contact_id, index: Math.max(0, r.step_no - 1) };
         const subject = r.subject ? render(r.subject, vars, { seed: r.id, rotate }) : "";
         const plain = (r.body_html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();

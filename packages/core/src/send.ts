@@ -17,9 +17,18 @@ export function trackingToken(): string {
   return randomBytes(16).toString("base64url");
 }
 
+// "Good morning" before noon, "Good afternoon" until 5 pm, "Good evening" after that, read in the given time zone.
+export function timeGreeting(at: Date, timeZone: string): string {
+  let hour = 9;
+  try { hour = Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(at)); } catch { /* unknown zone: treat as morning */ }
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+// `when` is the moment the email goes out and the time zone to read it in (the sequence's sending time zone for sequence emails).
 export function contactVariables(
   contact: typeof contacts.$inferSelect,
   mailbox: { fromName: string; email: string },
+  when?: { at: Date; timeZone: string },
 ): Variables {
   const senderFirst = mailbox.fromName.split(/\s+/)[0] ?? "";
   return {
@@ -35,6 +44,7 @@ export function contactVariables(
     sender_name: mailbox.fromName,
     sender_first_name: senderFirst,
     sender_email: mailbox.email,
+    time_greeting: timeGreeting(when?.at ?? new Date(), when?.timeZone ?? "UTC"),
   };
 }
 
@@ -99,7 +109,7 @@ export async function executeSend(job: SendJob, opts: { trackingBaseUrl: string;
     await maybeCompleteSequence(sequence.id);
     return "bounced";
   }
-  const vars = contactVariables(contact, mailbox);
+  const vars = contactVariables(contact, mailbox, { at: now, timeZone: sequence.settings.schedule.timezone });
   const seed = `${sc.id}:${step.id}`;
   // Which email of the sequence this is (0 = the first). Greetings like {{Hi|Hello|Hey}} move to the next option with each email.
   const emailNo = steps.slice(0, stepIndex + 1).filter((x) => x.type === "email").length - 1;

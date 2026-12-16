@@ -55,7 +55,7 @@ export async function sendManualEmails(input: ManualSendInput, opts: { trackingB
     `) as unknown as unknown[];
     if (!reserved.length) { res("skipped", "Daily sending limit reached for this mailbox"); continue; }
 
-    const vars = contactVariables(contact, mailbox);
+    const vars = contactVariables(contact, mailbox, { at: now, timeZone: mailbox.timezone });
     const seed = `manual:${contact.id}:${now.getTime()}`;
     const subject = render(input.subject, vars, { seed: `${seed}:s` }).trim() || "(no subject)";
     const bodyHtml = render(input.bodyHtml, vars, { seed, html: true });

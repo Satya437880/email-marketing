@@ -1,5 +1,5 @@
 import { alignToWindow, remapPosition } from "@outreach/engine";
-import { addContactsToSequence, contactVariables, continueFinishedContacts, syncLiveSequences, launchSequence, LaunchError, connectionFor, renderSignature, rescheduleWaitingEmails, retimeWaitingEmails } from "@outreach/core";
+import { addContactsToSequence, contactVariables, continueFinishedContacts, syncLiveSequences, launchSequence, LaunchError, connectionFor, renderSignature, rescheduleWaitingEmails, retimeWaitingEmails, timeGreeting } from "@outreach/core";
 import {
   contacts, db, DEFAULT_SEQUENCE_SETTINGS, labels, mailboxes, messages, products, senderProfileMailboxes, senderProfiles, sequenceContacts, sequences, sequenceSenders, sequenceSteps, stepVariants,
   type SequenceSettings,
@@ -563,7 +563,7 @@ export async function sequenceRoutes(app: FastifyInstance) {
 
   // Renders a step for one contact (or sample data) and scores it, for the editor's Preview tab.
   app.post("/v1/workspaces/:ws/preview", async (req) => {
-    const b = body(req, z.object({ subject: z.string().default(""), bodyHtml: z.string().default(""), replySubject: z.string().max(500).optional(), earlier: z.array(z.object({ subject: z.string().default(""), bodyHtml: z.string().default("") })).max(20).optional(), threaded: z.boolean().optional(), contactId: z.string().uuid().optional(), sequenceId: z.string().uuid().optional(), stepIndex: z.number().int().min(0).max(50).optional() }));
+    const b = body(req, z.object({ subject: z.string().default(""), bodyHtml: z.string().default(""), replySubject: z.string().max(500).optional(), earlier: z.array(z.object({ subject: z.string().default(""), bodyHtml: z.string().default("") })).max(20).optional(), threaded: z.boolean().optional(), contactId: z.string().uuid().optional(), sequenceId: z.string().uuid().optional(), stepIndex: z.number().int().min(0).max(50).optional(), at: z.string().datetime().optional() }));
     const workspaceId = wsId(req);
     const contact = b.contactId
       ? await db.query.contacts.findFirst({ where: and(eq(contacts.id, b.contactId), eq(contacts.workspaceId, workspaceId)) })
@@ -572,9 +572,11 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const settings = b.sequenceId ? (await owned(workspaceId, b.sequenceId)).settings : DEFAULT_SEQUENCE_SETTINGS;
     const mailbox = await previewMailbox(workspaceId, b.sequenceId, contact?.id);
     const sender = { fromName: mailbox?.fromName ?? "Alex Sender", email: mailbox?.email ?? "alex@example.com" };
+    // {{time_greeting}} is read at the time the email goes out (the scheduled time when previewing a scheduled email), in the sending time zone.
+    const when = { at: b.at ? new Date(b.at) : new Date(), timeZone: settings.schedule.timezone };
     const vars = contact
-      ? contactVariables(contact, sender)
-      : { first_name: "Jordan", last_name: "Lee", company: "Acme Inc", company_name: "Acme Inc", title: "Head of Sales", sender_name: sender.fromName, sender_first_name: sender.fromName.split(" ")[0] };
+      ? contactVariables(contact, sender, when)
+      : { time_greeting: timeGreeting(when.at, when.timeZone), first_name: "Jordan", last_name: "Lee", company: "Acme Inc", company_name: "Acme Inc", title: "Head of Sales", sender_name: sender.fromName, sender_first_name: sender.fromName.split(" ")[0] };
     const seed = `${contact?.id ?? "sample"}:${Date.now()}`;
     // The same rule as a real send: the greeting for this contact and this email number, so the preview shows what will be sent.
     const rotate = { key: contact?.id ?? "sample", index: b.stepIndex ?? b.earlier?.length ?? 0 };
@@ -618,7 +620,9 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const mailbox = await db.query.mailboxes.findFirst({ where: and(eq(mailboxes.id, b.mailboxId), eq(mailboxes.workspaceId, workspaceId)) });
     if (!mailbox) notFound("Mailbox");
     const contact = await db.query.contacts.findFirst({ where: and(eq(contacts.workspaceId, workspaceId), eq(contacts.email, b.to.toLowerCase())) });
-    const vars = contact ? contactVariables(contact, mailbox) : { first_name: "there", sender_name: mailbox.fromName };
+    const sendZone = b.sequenceId ? (await owned(workspaceId, b.sequenceId)).settings.schedule.timezone : mailbox.timezone;
+    const when = { at: new Date(), timeZone: sendZone };
+    const vars = contact ? contactVariables(contact, mailbox, when) : { first_name: "there", sender_name: mailbox.fromName, time_greeting: timeGreeting(when.at, when.timeZone) };
     const seed = `test:${Date.now()}`;
     const rotKey = contact?.id ?? b.to.toLowerCase();
     const rotate = { key: rotKey, index: b.stepIndex ?? b.earlier?.length ?? 0 };
