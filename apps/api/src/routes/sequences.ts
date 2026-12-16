@@ -584,7 +584,7 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const bodyHtml = render(b.bodyHtml, vars, { seed, html: true, rotate });
     // Preview what is actually sent: body + mailbox signature + opt-out line.
     const optOut = settings.optOut.enabled ? { url: "#", text: settings.optOut.text, lead: settings.optOut.lead } : null;
-    const signatureHtml = mailbox ? renderSignature(mailbox, `${seed}:sig`) : undefined;
+    const signatureHtml = mailbox ? renderSignature(mailbox, `${seed}:sig`, rotate) : undefined;
     // Follow-up replying in the thread: the earlier steps are rebuilt (oldest first) as they would already have been sent, then quoted newest first.
     // "threaded" comes from the step type (reply in the same thread, with or without a new subject); older callers fall back to the empty-subject rule.
     const threaded = b.threaded ?? !subject.trim();
@@ -624,7 +624,7 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const rotate = { key: rotKey, index: b.stepIndex ?? b.earlier?.length ?? 0 };
     // The test is built exactly like a real send (same subject, signature, this sequence's opt-out and thread), so it shows what the recipient gets.
     // A follow-up (empty subject) with earlier steps is sent as a reply carrying the whole thread.
-    const signatureHtml = renderSignature(mailbox, seed);
+    const signatureHtml = renderSignature(mailbox, seed, rotate);
     const settings = b.sequenceId ? (await owned(workspaceId, b.sequenceId)).settings : DEFAULT_SEQUENCE_SETTINGS;
     const optOut = settings.optOut.enabled ? { url: "#", text: settings.optOut.text, lead: settings.optOut.lead } : null;
     const asReply = (b.threaded ?? !b.subject.trim()) && !!b.earlier?.length;

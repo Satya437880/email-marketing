@@ -22,7 +22,7 @@ interface Template { id: string; name: string; subject: string; bodyHtml: string
 interface SpamMetrics { spamWords: number; personalisationPct: number; links: number; images: number; emojis: number; words: number }
 interface SpamReport { score: number; issues: { code: string; message: string }[]; metrics?: SpamMetrics }
 
-function Dropdown({ label, icon, children, align = "left", className, up }: { label: ReactNode; icon?: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string; up?: boolean }) {
+function Dropdown({ label, icon, children, align = "left", className, up, wide }: { label: ReactNode; icon?: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string; up?: boolean; wide?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,7 +36,7 @@ function Dropdown({ label, icon, children, align = "left", className, up }: { la
       <button type="button" className="flex items-center gap-1.5 rounded-md px-2 h-8 text-sm font-medium text-ink-600 hover:bg-ink-100 whitespace-nowrap" title={typeof label === "string" ? label : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => setOpen((o) => !o)}>
         {icon}<span className="dd-label">{label}</span>
       </button>
-      {open && <div className={cx("absolute z-30 w-56 card p-1 max-h-72 overflow-y-auto", up ? "bottom-full mb-1" : "top-9", align === "right" ? "right-0" : "left-0")}>{children(() => setOpen(false))}</div>}
+      {open && <div className={cx("absolute z-30 card p-1 max-h-80 overflow-y-auto", wide ? "w-80" : "w-56", up ? "bottom-full mb-1" : "top-9", align === "right" ? "right-0" : "left-0")}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -108,7 +108,7 @@ function GifBox({ onInsert }: { onInsert: (url: string) => void }) {
 // Rich-text area with Variables, bold, link, image, HTML source, undo/redo and a word count.
 // Content is loaded into the editable element only when editorKey changes, so typing never resets the caret.
 export function RichBody({ html, onChange, editorKey, variables, placeholder, toolbarStart, minHeight = 260, toolbarPosition = "top", onAttach, hideVariables, insertRef, replyBar }: {
-  html: string; onChange: (html: string) => void; editorKey: string; variables: { v: string; l: string }[];
+  html: string; onChange: (html: string) => void; editorKey: string; variables: { v: string; l: string; g?: string; hint?: string }[];
   placeholder?: string; toolbarStart?: ReactNode; minHeight?: number; toolbarPosition?: "top" | "bottom"; onAttach?: () => void; hideVariables?: boolean;
   // Lets the page around the editor insert text at the caret (for a Variables button that lives outside the toolbar).
   insertRef?: React.MutableRefObject<((text: string) => void) | null>;
@@ -235,9 +235,17 @@ export function RichBody({ html, onChange, editorKey, variables, placeholder, to
     <div className={cx("flex flex-col", atBottom && "flex-1")}>
       <div ref={barRef} data-compact={compact} className={cx("flex flex-nowrap items-center gap-0.5 px-2 py-1.5 border-ink-100", atBottom ? "order-2 border-t" : "border-b")}>
         {toolbarStart}
-        {!hideVariables && <Dropdown up label="Variables" icon={<Braces size={15} />}>
-          {(close) => variables.map((x) => (
-            <button key={x.v} className={menuItem} onClick={() => { insertVar(x.v); close(); }}>{x.l ? <>{x.l} <span className="text-ink-400 text-xs">{`{{${x.v}}}`}</span></> : `{{${x.v}}}`}</button>
+        {!hideVariables && <Dropdown up={atBottom} wide={variables.some((x) => x.hint)} label="Variables" icon={<Braces size={15} />}>
+          {(close) => variables.map((x, i) => (
+            <div key={x.v}>
+              {x.g && x.g !== variables[i - 1]?.g && <div className={cx("px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-ink-400", i > 0 && "mt-1 border-t border-ink-100")}>{x.g}</div>}
+              <button className={menuItem} onClick={() => { insertVar(x.v); close(); }}>
+                {x.hint ? <>
+                  <span className="block font-medium text-ink-900">{x.l}</span>
+                  <span className="block text-xs text-ink-500 mt-0.5 truncate">{x.hint}</span>
+                </> : x.l ? <>{x.l} <span className="text-ink-400 text-xs">{`{{${x.v}}}`}</span></> : `{{${x.v}}}`}
+              </button>
+            </div>
           ))}
         </Dropdown>}
         {!hideVariables && <span className="w-px h-5 bg-ink-200 mx-1" />}

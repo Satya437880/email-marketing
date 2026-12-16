@@ -39,14 +39,14 @@ export function contactVariables(
 }
 
 // In a signature, {{first_name}}/{{last_name}} mean the mailbox owner's name, and spintax can vary it per email.
-export function renderSignature(mailbox: { signatureHtml: string; fromName: string; email: string }, seed: string): string | undefined {
+export function renderSignature(mailbox: { signatureHtml: string; fromName: string; email: string }, seed: string, rotate?: { key: string; index: number }): string | undefined {
   if (!mailbox.signatureHtml.trim()) return undefined;
   const [first = "", ...rest] = mailbox.fromName.trim().split(/\s+/);
   const last = rest.join(" ");
   const sig = mailbox.signatureHtml.replace(/^<!--sig:[^>]*-->/, "");
   return unlinkContactDetails(render(sig, {
     first_name: first, last_name: last, full_name: mailbox.fromName, sender_first_name: first, sender_last_name: last, sender_name: mailbox.fromName, sender_email: mailbox.email,
-  }, { seed, html: true }));
+  }, { seed, html: true, rotate }));
 }
 
 async function releaseReservation(mailbox: typeof mailboxes.$inferSelect, at: Date) {
@@ -155,7 +155,7 @@ export async function executeSend(job: SendJob, opts: { trackingBaseUrl: string;
     subject,
     bodyHtml,
     attachments: variant.attachments,
-    signatureHtml: renderSignature(mailbox, `${seed}:sig`),
+    signatureHtml: renderSignature(mailbox, `${seed}:sig`, rotate),
     plainText: settings.plainText,
     optOut: settings.optOut.enabled ? { url: `${base}/u/${token}`, text: settings.optOut.text, lead: settings.optOut.lead } : null,
     openPixelUrl: settings.trackOpens ? `${base}/t/o/${token}` : null,

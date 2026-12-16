@@ -134,8 +134,11 @@ function MailboxList({ onAdd }: { onAdd: () => void }) {
 type ProviderInfo = { authType: "password" | "oauth"; username: string; smtp: { host: string; port: number; secure: boolean }; imap: { host: string; port: number; secure: boolean } };
 
 const SIGNATURE_VARIABLES = [
-  { v: "first_name", l: "Mailbox first name" }, { v: "last_name", l: "Mailbox last name" }, { v: "sender_email", l: "Mailbox email" },
-  { v: "Client Partner|GTM Lead", l: "Spintax (varies per email)" },
+  { g: "Mailbox details", v: "first_name", l: "First name", hint: "The sender's first name, e.g. Rachel" },
+  { g: "Mailbox details", v: "last_name", l: "Last name", hint: "The sender's last name, e.g. McKay" },
+  { g: "Mailbox details", v: "sender_email", l: "Email address", hint: "The mailbox address" },
+  { g: "Changes each email", v: "Best Regards|Kind Regards|Best|Warm Regards", l: "Sign-off", hint: "Best Regards · Kind Regards · Best · Warm Regards" },
+  { g: "Changes each email", v: "Client Partner|GTM Lead", l: "Your own options", hint: "Edit the words, separated by |" },
 ];
 
 function EditMailboxModal({ mailbox, onClose, onSaved }: { mailbox: Mailbox; onClose: () => void; onSaved: () => void }) {
@@ -303,7 +306,8 @@ function EditMailboxModal({ mailbox, onClose, onSaved }: { mailbox: Mailbox; onC
           <div className="space-y-4">
             <div>
               <div className="label">Signature</div>
-              <div className="rounded-xl border border-ink-200 overflow-hidden">
+              {/* No overflow-hidden here: the Variables menu opens upwards from the toolbar and would be cut off by it. */}
+              <div className="rounded-xl border border-ink-200">
                 <RichBody html={f.signatureHtml} onChange={(html) => setF((x) => ({ ...x, signatureHtml: html }))} editorKey={`sig-${mailbox.id}`} variables={SIGNATURE_VARIABLES} minHeight={160} placeholder="Name, title, company, phone…" />
               </div>
             </div>
