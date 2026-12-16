@@ -12,7 +12,9 @@ export interface RenderOptions {
   html?: boolean;
   // key = who the email is for (the contact), index = which email of the sequence this is (0 = first). Spintax then rotates in order
   // instead of choosing at random, so the same contact never gets the same option twice in a row.
-  rotate?: { key: string; index: number };
+  // firstFixed: the first email always uses the first option; later emails start at a per-contact option and then follow the list in order
+  // (used for the signature sign-off).
+  rotate?: { key: string; index: number; firstFixed?: boolean };
 }
 
 const TOKEN = /\{\{([^{}]*)\}\}/;
@@ -66,7 +68,7 @@ export function render(template: string, vars: Variables, opts: RenderOptions): 
     let replacement: string;
     if (inner.includes("|")) {
       const options = inner.split("|");
-      const pick = opts.rotate ? (hashSeed(`${opts.rotate.key}|${inner}`) + opts.rotate.index) % options.length : Math.floor(rand() * options.length);
+      const pick = opts.rotate ? (opts.rotate.firstFixed && opts.rotate.index === 0 ? 0 : (hashSeed(`${opts.rotate.key}|${inner}`) + opts.rotate.index) % options.length) : Math.floor(rand() * options.length);
       replacement = options[pick] ?? "";
     } else {
       const sep = inner.indexOf(":");

@@ -46,7 +46,7 @@ export function renderSignature(mailbox: { signatureHtml: string; fromName: stri
   const sig = mailbox.signatureHtml.replace(/^<!--sig:[^>]*-->/, "");
   return unlinkContactDetails(render(sig, {
     first_name: first, last_name: last, full_name: mailbox.fromName, sender_first_name: first, sender_last_name: last, sender_name: mailbox.fromName, sender_email: mailbox.email,
-  }, { seed, html: true, rotate }));
+  }, { seed, html: true, rotate: rotate && { ...rotate, firstFixed: true } }));
 }
 
 async function releaseReservation(mailbox: typeof mailboxes.$inferSelect, at: Date) {

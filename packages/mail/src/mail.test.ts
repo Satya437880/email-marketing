@@ -323,3 +323,22 @@ describe("spintax rotation across a sequence", () => {
     expect(order).toContain(render(greeting, { first_name: "Sam" }, { seed: "abc" }).split(" ")[0]);
   });
 });
+
+describe("sign-off: fresh fixed, follow-ups rotate", () => {
+  const sig = "{{Best Regards|Kind Regards|Best|Warm Regards}}";
+  const order = ["Best Regards", "Kind Regards", "Best", "Warm Regards"];
+  const at = (key: string, index: number) => render(sig, {}, { seed: "x", rotate: { key, index, firstFixed: true } });
+  it("the first email is always Best Regards", () => {
+    for (let i = 0; i < 30; i++) expect(at(`c${i}`, 0)).toBe("Best Regards");
+  });
+  it("follow-ups start anywhere, then each uses the next option", () => {
+    for (let i = 0; i < 30; i++) {
+      const start = order.indexOf(at(`c${i}`, 1));
+      expect(start).toBeGreaterThanOrEqual(0);
+      for (let n = 2; n < 6; n++) expect(at(`c${i}`, n)).toBe(order[(start + n - 1) % 4]);
+    }
+  });
+  it("different contacts start their follow-ups on different options", () => {
+    expect(new Set(Array.from({ length: 40 }, (_, i) => at(`k${i}`, 1))).size).toBeGreaterThan(1);
+  });
+});
