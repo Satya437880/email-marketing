@@ -129,7 +129,7 @@ async function previewMailbox(workspaceId: string, sequenceId?: string, contactI
 }
 
 // Rebuilds the thread above a follow-up from the drafts of the earlier steps, the way it would look once they had been sent.
-function earlierThread(o: { rotKey: string; earlier: { subject: string; bodyHtml: string }[]; vars: Variables; seed: string; from: { name: string; address: string }; to: string; signatureHtml?: string; optOut: { url: string; text: string; lead?: string } | null; timeZone?: string; contactName: string }) {
+function earlierThread(o: { signatureAt?: (n: number) => string | undefined; rotKey: string; earlier: { subject: string; bodyHtml: string }[]; vars: Variables; seed: string; from: { name: string; address: string }; to: string; signatureHtml?: string; optOut: { url: string; text: string; lead?: string } | null; timeZone?: string; contactName: string }) {
   const names: Record<string, string> = { [o.from.address.toLowerCase()]: o.from.name, ...(o.contactName ? { [o.to.toLowerCase()]: o.contactName } : {}) };
   const sentBefore: HistoryMessage[] = [];
   let opener = "";
@@ -137,7 +137,7 @@ function earlierThread(o: { rotKey: string; earlier: { subject: string; bodyHtml
   for (const [n, e] of o.earlier.entries()) {
     const sub = render(e.subject, o.vars, { seed: `${o.seed}:e${n}s`, rotate: { key: o.rotKey, index: n } });
     if (sub.trim()) opener = sub;
-    const sent = composeEmail({ from: o.from, to: o.to, subject: sub, bodyHtml: render(e.bodyHtml, o.vars, { seed: `${o.seed}:e${n}`, html: true, rotate: { key: o.rotKey, index: n } }), signatureHtml: o.signatureHtml, plainText: false, keepDataImages: true, optOut: o.optOut, thread: n ? { inReplyTo: "x", references: [] } : undefined, quote: buildQuoteHistory(sentBefore, { timeZone: o.timeZone, names }) });
+    const sent = composeEmail({ from: o.from, to: o.to, subject: sub, bodyHtml: render(e.bodyHtml, o.vars, { seed: `${o.seed}:e${n}`, html: true, rotate: { key: o.rotKey, index: n } }), signatureHtml: o.signatureAt ? o.signatureAt(n) : o.signatureHtml, plainText: false, keepDataImages: true, optOut: o.optOut, thread: n ? { inReplyTo: "x", references: [] } : undefined, quote: buildQuoteHistory(sentBefore, { timeZone: o.timeZone, names }) });
     sentBefore.push({ direction: "out", fromName: o.from.name, fromAddress: o.from.address, toAddress: o.to, subject: sub.trim() || (n ? `RE: ${opener}` : ""), sentAt: times[n]!, bodyHtml: sent.html ?? "", bodyText: "" });
   }
   return { quote: sentBefore.length ? buildQuoteHistory(sentBefore, { timeZone: o.timeZone, names }) : undefined, opener };
@@ -588,7 +588,7 @@ export async function sequenceRoutes(app: FastifyInstance) {
     // Follow-up replying in the thread: the earlier steps are rebuilt (oldest first) as they would already have been sent, then quoted newest first.
     // "threaded" comes from the step type (reply in the same thread, with or without a new subject); older callers fall back to the empty-subject rule.
     const threaded = b.threaded ?? !subject.trim();
-    const { quote } = !threaded ? { quote: undefined } : earlierThread({ rotKey: rotate.key, earlier: b.earlier ?? [], vars, seed, from: { name: sender.fromName, address: sender.email }, to: contact?.email ?? "sample@example.com", signatureHtml, optOut, timeZone: mailbox?.timezone, contactName: contact ? `${contact.firstName} ${contact.lastName}`.trim() : "" });
+    const { quote } = !threaded ? { quote: undefined } : earlierThread({ rotKey: rotate.key, signatureAt: mailbox ? (n) => renderSignature(mailbox, `${seed}:sig${n}`, { key: rotate.key, index: n }) : undefined, earlier: b.earlier ?? [], vars, seed, from: { name: sender.fromName, address: sender.email }, to: contact?.email ?? "sample@example.com", signatureHtml, optOut, timeZone: mailbox?.timezone, contactName: contact ? `${contact.firstName} ${contact.lastName}`.trim() : "" });
     const email = bodyHtml.trim() ? composeEmail({
       from: { name: sender.fromName, address: sender.email },
       to: contact?.email ?? "sample@example.com",
@@ -629,7 +629,7 @@ export async function sequenceRoutes(app: FastifyInstance) {
     const optOut = settings.optOut.enabled ? { url: "#", text: settings.optOut.text, lead: settings.optOut.lead } : null;
     const asReply = (b.threaded ?? !b.subject.trim()) && !!b.earlier?.length;
     const ownSubject = render(b.subject, vars, { seed: `${seed}:s`, rotate }).trim() || "(follow-up)";
-    const thread = asReply ? earlierThread({ rotKey, earlier: b.earlier!, vars, seed, from: { name: mailbox.fromName, address: mailbox.email }, to: b.to, signatureHtml, optOut, timeZone: mailbox.timezone, contactName: contact ? `${contact.firstName} ${contact.lastName}`.trim() : "" }) : undefined;
+    const thread = asReply ? earlierThread({ rotKey, signatureAt: (n) => renderSignature(mailbox, `${seed}:sig${n}`, { key: rotKey, index: n }), earlier: b.earlier!, vars, seed, from: { name: mailbox.fromName, address: mailbox.email }, to: b.to, signatureHtml, optOut, timeZone: mailbox.timezone, contactName: contact ? `${contact.firstName} ${contact.lastName}`.trim() : "" }) : undefined;
     const email = composeEmail({
       from: { name: mailbox.fromName, address: mailbox.email },
       to: b.to,
