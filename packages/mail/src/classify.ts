@@ -22,7 +22,11 @@ const BOUNCE_SUBJECTS = /(undeliverable|delivery status notification|delivery ha
 const HARD_BOUNCE = /(5\.1\.[0-9]|550|551|553|user unknown|no such user|does not exist|address rejected|recipient not found|mailbox unavailable|invalid recipient)/i;
 const OOO_SUBJECTS = /(out of (the )?office|ooo\b|automatic reply|auto(matic)?[- ]?reply|autoreply|on vacation|on leave|away from (the )?office|abwesenheit|absence)/i;
 const OOO_BODY = /(out of (the )?office|on (annual |parental |maternity |paternity )?leave|on vacation|on holiday|away until|back (in the office )?on|return(ing)? on|limited access to (my )?email)/i;
-const UNSUB_BODY = /^\s*(unsubscribe|remove me|stop(?=\s*([.!,]|$))|opt[- ]?out|take me off)/i;
+// "Leave Out" is the word our own opt-out line asks people to reply with, so it counts wherever they put it (subject or body).
+const UNSUB_BODY = /^\s*(unsubscribe|remove me|stop(?=\s*([.!,]|$))|opt[- ]?out|take me off|leave[- ]?me[- ]?out|leave[- ]?out)/i;
+// A short first paragraph that is just the request, in any wording ("Please unsubscribe me", "opt me out", "Leave me out", "STOP").
+const UNSUB_SHORT = /\b(un-?subscribe|remove( me)?|opt[- ]?(me[- ]?)?out|take me off|leave[- ]?(me[- ]?)?out|no more( (emails?|messages?|mails?))?|(do not|don'?t) (email|contact|send|write|message)|stop(?=\s*([.!,?]|$)|\s+(emailing|contacting|sending|writing|messaging|mailing|me\b|now\b|please\b)))\b/i;
+const UNSUB_SUBJECT = /^\s*((re|fw|fwd)\s*:\s*)*(unsubscribe|remove me|stop|opt[- ]?out|take me off|leave[- ]?me[- ]?out|leave[- ]?out)\s*[.!]*\s*$/i;
 const GREETING = /^\s*(hi|hello|hey|dear)\b[^\n,.!:]{0,40}[,.!:]?[ \t]*\n+/i;
 const UNSUB_ANY = /(please (remove|unsubscribe) me|remove me from (your|this) (list|mailing)|stop (emailing|contacting|sending)|do not (contact|email) me|don'?t (contact|email) me|not interested,? (please )?remove)/i;
 
@@ -48,7 +52,9 @@ export function classifyInbound(msg: InboundSignals): Classification {
 
   // Only the person's own words: the quoted email below them carries our opt-out line.
   const own = replyOwnText(msg.text.replace(/\r\n/g, "\n"));
-  if (UNSUB_BODY.test(own.replace(GREETING, "")) || UNSUB_ANY.test(own)) return { kind: "unsubscribe" };
+  const firstPara = own.replace(GREETING, "").trim().split(/\n\s*\n/)[0] ?? "";
+  const shortRequest = firstPara.split(/\s+/).filter(Boolean).length <= 8 && UNSUB_SHORT.test(firstPara);
+  if (UNSUB_BODY.test(own.replace(GREETING, "")) || UNSUB_ANY.test(own) || UNSUB_SUBJECT.test(msg.subject) || shortRequest) return { kind: "unsubscribe" };
 
   return { kind: "reply" };
 }

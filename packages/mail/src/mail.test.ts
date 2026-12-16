@@ -113,6 +113,16 @@ describe("classifyInbound", () => {
   it("detects unsubscribe requests", () => {
     expect(classifyInbound({ ...base, text: "Please remove me from your list.\n\nOn Mon, Mark wrote:\n> hi" }).kind).toBe("unsubscribe");
     expect(classifyInbound({ ...base, text: "Stop" }).kind).toBe("unsubscribe");
+    expect(classifyInbound({ ...base, text: "LEAVE OUT\n\nBest regards,\nJason\nPresident" }).kind).toBe("unsubscribe");
+    expect(classifyInbound({ ...base, text: "Leave out please" }).kind).toBe("unsubscribe");
+    expect(classifyInbound({ ...base, subject: "Re: Leave Out", text: "" }).kind).toBe("unsubscribe");
+    expect(classifyInbound({ ...base, subject: "LEAVE OUT", text: "Thanks" }).kind).toBe("unsubscribe");
+    expect(classifyInbound({ ...base, text: "Hi Sam,\n\nLeave out\n\nOn Mon, Mark wrote:\n> hi" }).kind).toBe("unsubscribe");
+    for (const t of ["Unsubscribe", "unsubscribe me please", "Please unsubscribe", "remove me", "Please remove me from this", "Remove", "Stop", "please stop", "Stop emailing me", "Opt out", "Opt me out", "OPT-OUT", "Leave out", "leave me out", "Take me off", "No, thank you. No more please", "No more emails", "Please don't contact me again", "Thanks, remove me.\n\nRegards\nJo\nCEO"])
+      expect(classifyInbound({ ...base, text: t }).kind, t).toBe("unsubscribe");
+    for (const t of ["Stop by our booth next week to see the new line", "Can you remove the second item from the quote and resend it for the project plan", "We do not unsubscribe anyone, but happy to talk Tuesday if you are free then, please call me"])
+      expect(classifyInbound({ ...base, text: t }).kind, t).toBe("reply");
+    expect(classifyInbound({ ...base, text: "Interesting, we will leave out the legacy parts and talk next week." }).kind).toBe("reply");
   });
 
   it("detects generic auto replies via headers", () => {

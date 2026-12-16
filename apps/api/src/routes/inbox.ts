@@ -113,6 +113,17 @@ export async function inboxRoutes(app: FastifyInstance) {
         row.contactId ? db.query.contacts.findFirst({ where: eq(contacts.id, row.contactId), columns: { email: true } }) : undefined,
       ]);
       emitEvent(workspaceId, "label.changed", { threadId: row.id, contactId: row.contactId, contactEmail: contact?.email ?? null, label: label?.name ?? null, sequenceId: row.sequenceId });
+      // Moving a reply to Unsubscribed by hand does what an automatic unsubscribe does: DNC, no more emails.
+      if (label?.name === "Unsubscribed" && row.contactId && contact?.email) {
+        await addDnc(workspaceId, "email", contact.email, "label");
+        await db.update(contacts).set({ unsubscribedAt: new Date() }).where(and(eq(contacts.id, row.contactId), isNull(contacts.unsubscribedAt)));
+        const stopped = await db.update(sequenceContacts).set({ state: "opted_out", nextRunAt: null })
+          .where(and(eq(sequenceContacts.contactId, row.contactId), inArray(sequenceContacts.state, ["queued", "active", "sending", "ooo", "replied"])))
+          .returning({ sequenceId: sequenceContacts.sequenceId });
+        await db.insert(events).values({ workspaceId, type: "opted_out", contactId: row.contactId, sequenceId: row.sequenceId, mailboxId: row.mailboxId, meta: { via: "label" } });
+        for (const sid of new Set(stopped.map((x) => x.sequenceId))) await maybeCompleteSequence(sid);
+        emitEvent(workspaceId, "contact.unsubscribed", { contactEmail: contact.email, contactId: row.contactId, via: "label" });
+      }
     }
     return row;
   });
