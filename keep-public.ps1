@@ -33,6 +33,17 @@ if (Test-Everything) { exit 0 }
 for ($i = 0; $i -lt 12 -and -not (Test-Internet); $i++) { Start-Sleep -Seconds 10 }
 if (-not (Test-Internet)) { Note "No internet. Will try again."; exit 0 }
 
+# Cloudflare can take 10 minutes or more to publish a new quick-tunnel address. Replacing the tunnel before that
+# starts the wait over, so a young tunnel is left alone as long as everything on this computer is running.
+$tunnel = Get-Process cloudflared -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -Last 1
+if ($tunnel -and ((Get-Date) - $tunnel.StartTime).TotalMinutes -lt 25) {
+  $workers = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match "worker\.js|apps.workers" }
+  if ((Test-Port 6379) -and (Test-Port 4000) -and [bool]$workers) {
+    Note ("Tunnel started {0:N0} min ago. Giving its address time to go live." -f ((Get-Date) - $tunnel.StartTime).TotalMinutes)
+    exit 0
+  }
+}
+
 Note "Something is not working. Running start-public.ps1."
 try { & (Join-Path $root "start-public.ps1") *>&1 | ForEach-Object { Note "$_" } }
 catch { Note "FAILED: $_"; exit 1 }
