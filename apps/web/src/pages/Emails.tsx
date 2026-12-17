@@ -85,6 +85,28 @@ function DraftPreview({ ws, email, onClose }: { ws: string; email: EmailItem; on
   );
 }
 
+// An email that has already gone out, shown from the saved copy.
+function SentPreview({ ws, email, onClose }: { ws: string; email: EmailItem; onClose: () => void }) {
+  const out = useQuery({
+    queryKey: ["sent-preview", ws, email.id],
+    queryFn: () => api<{ subject: string; from: string; to: string; html: string }>(`/v1/workspaces/${ws}/emails/sent/${email.id}`),
+  });
+  return (
+    <Modal open onClose={onClose} title="Sent email" subtitle={fmtDate(email.at, true)} wide
+      footer={<button className="btn-primary" onClick={onClose}>Close</button>}>
+      {out.isLoading ? <div className="py-10 grid place-items-center"><Spinner /></div>
+        : out.isError || !out.data ? <p className="text-sm text-ink-600">This email can't be shown right now.</p> : (
+          <div className="text-sm">
+            <div><span className="font-semibold">From:</span> {out.data.from}</div>
+            <div className="mt-1"><span className="font-semibold">To:</span> {out.data.to}</div>
+            <div className="mt-1"><span className="font-semibold">Subject:</span> {out.data.subject || <span className="text-ink-400">(no subject)</span>}</div>
+            <div className="mt-4 rounded-xl border border-ink-200 p-4"><SafeHtml html={out.data.html} minHeight={140} /></div>
+          </div>
+        )}
+    </Modal>
+  );
+}
+
 const STATUS_STYLE: Record<EmailItem["status"], string> = {
   scheduled: "bg-sky-50 text-sky-700",
   paused: "bg-amber-50 text-amber-700",
@@ -106,18 +128,21 @@ export function EmailsPage() {
   const search = useDebounced(typed);
   const [page, setPage] = useState(1);
   const [draft, setDraft] = useState<EmailItem | null>(null);
+  const [viewing, setViewing] = useState<EmailItem | null>(null);
   const [filters, setFilters] = useState<EmailFilterState>(NO_EMAIL_FILTERS);
   const filterParam = emailFiltersToParam(filters);
   const range = emailDateRange(filters.date);
 
   // Nothing is listed until "Apply Filters" has been clicked (the narrow-screen Filters menu applies as you pick).
   const [applied, setApplied] = useState(false);
+  // Typing in the search bar lists matching emails straight away, without needing Apply Filters.
+  const showList = applied || !!search.trim();
   // The filter sidebar can be hidden to give the table the whole width (remembered in this browser).
   const [showFilters, setShowFilters] = useState(() => { try { return localStorage.getItem("emails-filters") !== "hidden"; } catch { return true; } });
   const flipFilters = () => setShowFilters((v) => { try { localStorage.setItem("emails-filters", v ? "hidden" : "shown"); } catch { /* not saved */ } return !v; });
   const [pageSize, setPageSize] = useState(() => { try { return [10, 25, 50, 100].includes(Number(localStorage.getItem("emails-page-size"))) ? Number(localStorage.getItem("emails-page-size")) : 50; } catch { return 50; } });
   const list = useQuery({
-    enabled: applied,
+    enabled: showList,
     queryKey: ["emails", ws, tab, search, page, pageSize, filterParam, range.from, range.to],
     queryFn: () => api<EmailList>(`/v1/workspaces/${ws}/emails?status=${tab}&page=${page}&pageSize=${pageSize}${search.trim() ? `&q=${encodeURIComponent(search.trim())}` : ""}${filterParam ? `&filters=${encodeURIComponent(filterParam)}` : ""}${range.from ? `&from=${encodeURIComponent(range.from)}` : ""}${range.to ? `&to=${encodeURIComponent(range.to)}` : ""}`),
     refetchInterval: 30000,
@@ -187,7 +212,7 @@ export function EmailsPage() {
     </div>
     <button className="hidden lg:inline-flex btn-ghost !h-10 !px-3.5" onClick={flipFilters} aria-pressed={showFilters} title={showFilters ? "Hide the filter list to give the table more room" : "Show the filter list"}><SlidersHorizontal size={15} /> {showFilters ? "Hide filters" : "Show filters"}{!showFilters && active.length > 0 && <span className="chip bg-brand-600 text-white">{active.length}</span>}</button>
     <span className="lg:hidden"><EmailFiltersButton ws={ws} value={filters} status={tab} onStatus={(t) => { setTab(t); setPage(1); setPicked(new Set()); setApplied(true); }} onChange={(f) => { setFilters(f); setPage(1); setPicked(new Set()); setApplied(true); }} /></span>
-    <span className="ml-auto pr-2 text-sm text-ink-500 tabular-nums" aria-live="polite">{applied && list.data ? `${list.data.total.toLocaleString()} email${list.data.total === 1 ? "" : "s"}` : ""}{list.isFetching && !list.isLoading ? " · updating…" : ""}</span>
+    <span className="ml-auto pr-2 text-sm text-ink-500 tabular-nums" aria-live="polite">{showList && list.data ? `${list.data.total.toLocaleString()} email${list.data.total === 1 ? "" : "s"}` : ""}{list.isFetching && !list.isLoading ? " · updating…" : ""}</span>
     <Link to={`/${ws}/emails/compose`} className="btn-primary !h-10 !px-4 shadow-sm"><Pencil size={16} /> Compose</Link>
   </div>
       </div>
@@ -224,10 +249,10 @@ export function EmailsPage() {
           </div>
         )}
 
-        {applied && !!list.data?.steps?.length && <StepCounts steps={list.data.steps} tab={tab} />}
+        {showList && !!list.data?.steps?.length && <StepCounts steps={list.data.steps} tab={tab} />}
 
-        <div className={cx("card overflow-x-auto transition-opacity", list.isFetching && !list.isLoading && "opacity-70", !applied && "hidden")} aria-busy={list.isFetching}>
-          {!applied ? (
+        <div className={cx("card overflow-x-auto transition-opacity", list.isFetching && !list.isLoading && "opacity-70", !showList && "hidden")} aria-busy={list.isFetching}>
+          {!showList ? (
             null
           ) : list.isLoading ? <div className="py-16 grid place-items-center"><Spinner /></div> : !items.length ? (
             active.length || search.trim()
@@ -264,6 +289,9 @@ export function EmailsPage() {
                       {m.kind === "scheduled" && m.sequenceId && m.contactId && (
                         <button className="btn-secondary btn-sm" title="See the email as it will be sent" onClick={() => setDraft(m)}><Eye size={14} /> Preview</button>
                       )}
+                      {m.kind === "sent" && (
+                        <button className="btn-secondary btn-sm" title="See the email that was sent" onClick={() => setViewing(m)}><Eye size={14} /> Preview</button>
+                      )}
                       {m.kind === "scheduled" && (
                         <button className="btn-secondary btn-sm" disabled={!m.canSendNow || sendNow.isPending} title={m.canSendNow ? "Send this email as soon as possible" : "Resume the sequence to send"}
                           onClick={() => { if (confirm(`Send this email to ${m.email} now?`)) sendNow.mutate(m.id); }}>
@@ -284,6 +312,7 @@ export function EmailsPage() {
         </div>
       </div>
       </div>
+      {viewing && <SentPreview ws={ws} email={viewing} onClose={() => setViewing(null)} />}
       {draft && <DraftPreview ws={ws} email={draft} onClose={() => setDraft(null)} />}
     </div>
   );

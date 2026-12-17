@@ -190,6 +190,21 @@ export async function emailRoutes(app: FastifyInstance) {
     return { items: all.slice(start, start + q.pageSize), total: all.length, scheduled: upcoming.length, steps };
   });
 
+  // A sent email as it went out, for viewing. The open pixel and all link targets are removed, so looking at it
+  // can't count as an open or a click, or unsubscribe the recipient.
+  app.get("/v1/workspaces/:ws/emails/sent/:id", async (req) => {
+    const p = params(req, idParams);
+    const rows = await db.execute<{ subject: string; from_name: string; from_address: string; to_address: string; body_html: string }>(sql`
+      select subject, from_name, from_address, to_address, body_html from messages
+      where id = ${p.id} and workspace_id = ${wsId(req)} and direction = 'out'`) as unknown as { subject: string; from_name: string; from_address: string; to_address: string; body_html: string }[];
+    const m = rows[0];
+    if (!m) notFound("Email");
+    const html = m.body_html
+      .replace(/<img[^>]*(display:\s*none|\/t\/o\/)[^>]*>/gi, "")
+      .replace(/\shref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    return { subject: m.subject, from: m.from_name ? `${m.from_name} <${m.from_address}>` : m.from_address, to: m.to_address, html };
+  });
+
   // Manual send: moves a scheduled email to the front of the queue. It still goes out through the normal sender, so
   // the sending window, mailbox daily limits and gaps between emails are respected.
   app.post("/v1/workspaces/:ws/emails/:id/send-now", async (req) => {
