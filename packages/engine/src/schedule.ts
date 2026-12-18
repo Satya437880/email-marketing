@@ -104,6 +104,13 @@ export function nextDayWindowStart(from: Date, s: SendSchedule): Date {
 }
 
 // Daily counters reset at local midnight of the mailbox's time zone.
+// One formatter per time zone: building it is slow, and the Emails page asks for the day key hundreds of thousands of times.
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
 export function localDayKey(date: Date, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  let f = dayFormatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormatters.set(tz, f);
+  }
+  return f.format(date);
 }

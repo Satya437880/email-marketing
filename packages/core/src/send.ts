@@ -18,9 +18,14 @@ export function trackingToken(): string {
 }
 
 // "Good morning" before noon, "Good afternoon" until 5 pm, "Good evening" after that, read in the given time zone.
+const hourFormatters = new Map<string, Intl.DateTimeFormat>();
 export function timeGreeting(at: Date, timeZone: string): string {
   let hour = 9;
-  try { hour = Number(new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(at)); } catch { /* unknown zone: treat as morning */ }
+  try {
+    let f = hourFormatters.get(timeZone);
+    if (!f) { f = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" }); hourFormatters.set(timeZone, f); }
+    hour = Number(f.format(at));
+  } catch { /* unknown zone: treat as morning */ }
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 

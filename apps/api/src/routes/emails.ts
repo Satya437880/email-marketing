@@ -106,6 +106,26 @@ export async function emailRoutes(app: FastifyInstance) {
           ${q.from ? sql`and m.sent_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and m.sent_at <= ${q.to.toISOString()}` : sql``}
           ${emailFilterSql(q.filters, workspaceId, { contact: "m.contact_id", sequence: "m.sequence_id", mailbox: "m.mailbox_id", email: "m.to_address", state: "(select sc2.state from sequence_contacts sc2 where sc2.contact_id = m.contact_id and sc2.sequence_id = m.sequence_id limit 1)", stepNo: "(case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end)" }, withStep)}`;
 
+    // The sent list and its step counts don't depend on the waiting list, so they run at the same time (each query is a round trip to the database).
+    const sentP = q.status === "scheduled" ? null : (db.execute<SentRow>(sql`
+        select m.id, m.sent_at, m.contact_id, m.to_address, c.first_name, c.last_name, s.id as seq_id, s.name as seq_name,
+               case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no,
+               case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email') end as step_total,
+               m.subject, left(m.body_text, 160) as body_text
+        from messages m
+        left join contacts c on c.id = m.contact_id
+        left join sequences s on s.id = m.sequence_id
+        left join sequence_steps st on st.id = m.step_id
+        where ${sentWhere(true)}
+        order by m.sent_at desc
+        limit ${CAP}
+      `) as unknown as Promise<SentRow[]>);
+    const stepsP = q.status === "scheduled" ? null : (db.execute<{ step_no: number | null; n: number }>(sql`
+        select case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no, count(*)::int as n
+        from messages m left join contacts c on c.id = m.contact_id left join sequences s on s.id = m.sequence_id left join sequence_steps st on st.id = m.step_id
+        where ${sentWhere(false)} group by 1`) as unknown as Promise<{ step_no: number | null; n: number }[]>);
+    sentP?.catch(() => {}); stepsP?.catch(() => {});
+
     // Fresh contacts are held back by "Fresh contacts per day", so only part of them go out today. Each waiting one is placed on the day it
     // will really go out (today's remaining share first, then the next sending days at the daily number; with a limit of 0 they are on
     // hold, with no date). That way Today, the date filter and the counts show what is sent, not everyone waiting.
@@ -182,19 +202,7 @@ export async function emailRoutes(app: FastifyInstance) {
     }
 
     if (q.status !== "scheduled") {
-      const sent = await db.execute<SentRow>(sql`
-        select m.id, m.sent_at, m.contact_id, m.to_address, c.first_name, c.last_name, s.id as seq_id, s.name as seq_name,
-               case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no,
-               case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email') end as step_total,
-               m.subject, left(m.body_text, 160) as body_text
-        from messages m
-        left join contacts c on c.id = m.contact_id
-        left join sequences s on s.id = m.sequence_id
-        left join sequence_steps st on st.id = m.step_id
-        where ${sentWhere(true)}
-        order by m.sent_at desc
-        limit ${CAP}
-      `) as unknown as SentRow[];
+      const sent = await sentP!;
       for (const r of sent) {
         rows.push({
           id: r.id, kind: "sent", status: "sent", at: new Date(r.sent_at).toISOString(), timezone: null, contactId: r.contact_id, email: r.to_address,
@@ -221,10 +229,7 @@ export async function emailRoutes(app: FastifyInstance) {
     };
     for (const r of dueAll) bump(r.step_no, "scheduled", 1);
     if (q.status !== "scheduled") {
-      const rowsByStep = await db.execute<{ step_no: number | null; n: number }>(sql`
-        select case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no, count(*)::int as n
-        from messages m left join contacts c on c.id = m.contact_id left join sequences s on s.id = m.sequence_id left join sequence_steps st on st.id = m.step_id
-        where ${sentWhere(false)} group by 1`) as unknown as { step_no: number | null; n: number }[];
+      const rowsByStep = await stepsP!;
       for (const r of rowsByStep) bump(r.step_no, "sent", r.n);
     }
     const steps = [...counts.values()].sort((a, b) => a.step - b.step);
