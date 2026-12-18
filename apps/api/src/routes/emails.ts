@@ -1,5 +1,6 @@
 import { MANUAL_SEND_MAX, sendManualEmails, timeGreeting } from "@outreach/core";
 import { db } from "@outreach/db";
+import { localDayKey, nextDayWindowStart, type SendSchedule } from "@outreach/engine";
 import { render } from "@outreach/mail";
 import { sql, type SQL } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -12,7 +13,7 @@ interface StepCount { step: number; scheduled: number; sent: number }
 interface EmailRow {
   id: string;
   kind: "scheduled" | "sent";
-  status: "scheduled" | "paused" | "sent";
+  status: "scheduled" | "paused" | "held" | "sent";
   at: string | null;
   // Time zone of the sequence schedule, so the web can show the send time in it.
   timezone: string | null;
@@ -31,6 +32,7 @@ interface EmailRow {
 type DueRow = {
   id: string; state: string; next_run_at: Date; seq_status: string; contact_id: string; email: string; first_name: string; last_name: string;
   company_name: string; title: string; seq_id: string; seq_name: string; step_no: number; step_total: number; subject: string | null; body_html: string | null; tz: string | null;
+  cur: number; lim: number | null; sched: { timezone?: string } | null;
 };
 
 type SentRow = {
@@ -49,6 +51,7 @@ const listQuery = z.object({
 });
 
 const CAP = 500;
+const DUE_CAP = 5000;
 
 // The Filters panel on the Emails page: each filter is "include" (only these) or "exclude" (not these).
 const filterList = z.object({ mode: z.enum(["include", "exclude"]), values: z.array(z.string().max(100)).max(300) });
@@ -97,39 +100,83 @@ export async function emailRoutes(app: FastifyInstance) {
     // The same conditions drive the list and the per-step counts, so the two always agree.
     const dueWhere = (withStep: boolean) => sql`sc.workspace_id = ${workspaceId} and sc.state in ('queued', 'active', 'ooo') and sc.next_run_at is not null and sc.next_step is not null
           ${like ? sql`and (c.email ilike ${like} or (c.first_name || ' ' || c.last_name) ilike ${like} or s.name ilike ${like})` : sql``}
-          ${q.from ? sql`and sc.next_run_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and sc.next_run_at <= ${q.to.toISOString()}` : sql``}
           ${emailFilterSql(q.filters, workspaceId, { contact: "sc.contact_id", sequence: "sc.sequence_id", mailbox: "sc.assigned_mailbox_id", email: "c.email", state: "sc.state", stepNo: "(select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email' and x.position <= sc.next_step)" }, withStep)}`;
     const sentWhere = (withStep: boolean) => sql`m.workspace_id = ${workspaceId} and m.direction = 'out'
           ${like ? sql`and (m.to_address ilike ${like} or m.subject ilike ${like} or s.name ilike ${like} or (coalesce(c.first_name, '') || ' ' || coalesce(c.last_name, '')) ilike ${like})` : sql``}
           ${q.from ? sql`and m.sent_at >= ${q.from.toISOString()}` : sql``} ${q.to ? sql`and m.sent_at <= ${q.to.toISOString()}` : sql``}
           ${emailFilterSql(q.filters, workspaceId, { contact: "m.contact_id", sequence: "m.sequence_id", mailbox: "m.mailbox_id", email: "m.to_address", state: "(select sc2.state from sequence_contacts sc2 where sc2.contact_id = m.contact_id and sc2.sequence_id = m.sequence_id limit 1)", stepNo: "(case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end)" }, withStep)}`;
 
+    // Fresh contacts are held back by "Fresh contacts per day", so only part of them go out today. Each waiting one is placed on the day it
+    // will really go out (today's remaining share first, then the next sending days at the daily number; with a limit of 0 they are on
+    // hold, with no date). That way Today, the date filter and the counts show what is sent, not everyone waiting.
+    type DueShown = DueRow & { when: Date | null; held: boolean };
+    let dueAll: DueShown[] = [];
     if (q.status !== "sent") {
       const due = await db.execute<DueRow>(sql`
         select sc.id, sc.state, sc.next_run_at, s.status as seq_status, c.id as contact_id, c.email, c.first_name, c.last_name, c.company_name, c.title,
                s.id as seq_id, s.name as seq_name,
                (select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email' and x.position <= sc.next_step) as step_no,
                (select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email') as step_total,
-               v.subject, v.body_html, s.settings->'schedule'->>'timezone' as tz
+               v.subject, v.body_html, s.settings->'schedule'->>'timezone' as tz,
+               sc.current_step as cur, (s.settings->>'newPerDay')::int as lim, s.settings->'schedule' as sched
         from sequence_contacts sc
         join contacts c on c.id = sc.contact_id
         join sequences s on s.id = sc.sequence_id
         left join sequence_steps st on st.sequence_id = sc.sequence_id and st.position = sc.next_step
         left join lateral (select subject, body_html from step_variants v where v.step_id = st.id order by label limit 1) v on true
-        where ${dueWhere(true)}
-        order by sc.next_run_at asc
-        limit ${CAP}
+        where ${dueWhere(false)}
+        order by sc.next_run_at asc, sc.id asc
+        limit ${DUE_CAP}
       `) as unknown as DueRow[];
-      for (const r of due) {
-        const vars = { first_name: r.first_name, last_name: r.last_name, company: r.company_name, company_name: r.company_name, title: r.title, email: r.email, time_greeting: timeGreeting(new Date(r.next_run_at), r.tz ?? "UTC") };
+      const shown: DueShown[] = due.map((r) => ({ ...r, when: new Date(r.next_run_at), held: false }));
+      const fresh = new Map<string, DueShown[]>();
+      for (const r of shown) if (r.cur < 0 && r.lim != null) fresh.set(r.seq_id, [...(fresh.get(r.seq_id) ?? []), r]);
+      const now = new Date();
+      for (const [sid, list] of fresh) {
+        const lim = list[0]!.lim!;
+        if (lim === 0) { for (const r of list) { r.held = true; r.when = null; } continue; }
+        const sched = list[0]!.sched as unknown as SendSchedule;
+        const tz = sched.timezone ?? "UTC";
+        list.sort((x, y) => x.when!.getTime() - y.when!.getTime() || (x.id < y.id ? -1 : 1));
+        const first = list[0]!.when!;
+        // How many fresh contacts the first day can still take: today's share minus those already sent, a full day otherwise.
+        let cap0 = lim;
+        if (localDayKey(first, tz) === localDayKey(now, tz)) {
+          const [sent] = await db.execute<{ n: number }>(sql`
+            select (
+              select count(*) from (select contact_id, min(occurred_at) as first_at from events where sequence_id = ${sid} and type = 'sent' group by contact_id) f
+              where to_char(f.first_at at time zone ${tz}, 'YYYY-MM-DD') = ${localDayKey(now, tz)}
+            )::int + (select count(*) from sequence_contacts where sequence_id = ${sid} and state = 'sending' and current_step < 0)::int as n`) as unknown as { n: number }[];
+          cap0 = Math.max(0, lim - (sent?.n ?? 0));
+        }
+        const days: Date[] = [];
+        const dayStart = (k: number) => { while (days.length < k) days.push(nextDayWindowStart(days[days.length - 1] ?? first, sched)); return days[k - 1]!; };
+        list.forEach((r, i) => {
+          if (i < cap0) return;
+          const d = dayStart(Math.floor((i - cap0) / lim) + 1);
+          if (r.when!.getTime() < d.getTime()) r.when = d;
+        });
+      }
+      const inRange = (d: Date | null) => (!q.from && !q.to) || (d !== null && (!q.from || d >= q.from) && (!q.to || d <= q.to));
+      dueAll = shown.filter((r) => inRange(r.when));
+      let stepSel: { mode?: string; values?: string[] } | undefined;
+      try { stepSel = q.filters ? (JSON.parse(q.filters) as { step?: { mode?: string; values?: string[] } }).step : undefined; } catch { /* bad filters are reported by the filter parser */ }
+      const wantStep = (n: number) => {
+        if (!stepSel?.values?.length) return true;
+        const hit = stepSel.values.map(Number).includes(n);
+        return stepSel.mode === "exclude" ? !hit : hit;
+      };
+      for (const r of dueAll.filter((x) => wantStep(x.step_no))) {
+        const at = r.when ?? new Date(r.next_run_at);
+        const vars = { first_name: r.first_name, last_name: r.last_name, company: r.company_name, company_name: r.company_name, title: r.title, email: r.email, time_greeting: timeGreeting(at, r.tz ?? "UTC") };
         const rotate = { key: r.contact_id, index: Math.max(0, r.step_no - 1) };
         const subject = r.subject ? render(r.subject, vars, { seed: r.id, rotate }) : "";
         const plain = (r.body_html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
         const paused = r.seq_status !== "active" || r.state === "ooo";
         rows.push({
-          id: r.id, kind: "scheduled", status: paused ? "paused" : "scheduled", at: new Date(r.next_run_at).toISOString(), timezone: r.tz, contactId: r.contact_id,
+          id: r.id, kind: "scheduled", status: r.held ? "held" : paused ? "paused" : "scheduled", at: r.when ? r.when.toISOString() : null, timezone: r.tz, contactId: r.contact_id,
           email: r.email, name: `${r.first_name} ${r.last_name}`.trim(), sequenceId: r.seq_id, sequenceName: r.seq_name, step: r.step_no, steps: r.step_total,
-          subject: subject || "Replies in the same thread", snippet: render(plain, vars, { seed: r.id, rotate }).slice(0, 160), canSendNow: !paused,
+          subject: subject || "Replies in the same thread", snippet: render(plain, vars, { seed: r.id, rotate }).slice(0, 160), canSendNow: !paused && !r.held,
         });
       }
     }
@@ -158,7 +205,7 @@ export async function emailRoutes(app: FastifyInstance) {
     }
 
     // Upcoming first (soonest at the top), then what was sent, newest first.
-    const upcoming = rows.filter((r) => r.kind === "scheduled").sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+    const upcoming = rows.filter((r) => r.kind === "scheduled").sort((a, b) => (a.at ?? "9").localeCompare(b.at ?? "9"));
     const done = rows.filter((r) => r.kind === "sent").sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
     const all = [...upcoming, ...done];
     const start = (q.page - 1) * q.pageSize;
@@ -172,13 +219,7 @@ export async function emailRoutes(app: FastifyInstance) {
       row[key] += n;
       counts.set(step, row);
     };
-    if (q.status !== "sent") {
-      const rowsByStep = await db.execute<{ step_no: number | null; n: number }>(sql`
-        select (select count(*)::int from sequence_steps x where x.sequence_id = sc.sequence_id and x.type = 'email' and x.position <= sc.next_step) as step_no, count(*)::int as n
-        from sequence_contacts sc join contacts c on c.id = sc.contact_id join sequences s on s.id = sc.sequence_id
-        where ${dueWhere(false)} group by 1`) as unknown as { step_no: number | null; n: number }[];
-      for (const r of rowsByStep) bump(r.step_no, "scheduled", r.n);
-    }
+    for (const r of dueAll) bump(r.step_no, "scheduled", 1);
     if (q.status !== "scheduled") {
       const rowsByStep = await db.execute<{ step_no: number | null; n: number }>(sql`
         select case when st.id is null then null else (select count(*)::int from sequence_steps x where x.sequence_id = st.sequence_id and x.type = 'email' and x.position <= st.position) end as step_no, count(*)::int as n

@@ -74,12 +74,16 @@ export interface DueItem {
 export function orderDue<T extends DueItem>(items: T[]): T[] {
   return [...items].sort((a, b) => {
     if (a.sequencePriority !== b.sequencePriority) return a.sequencePriority === "high" ? -1 : 1;
-    // Today's fresh contacts go ahead of follow-ups, so follow-ups can't use up the whole day.
-    if (!!a.freshOwed !== !!b.freshOwed) return a.freshOwed ? -1 : 1;
+    // With "New contacts first", today's fresh contacts go ahead of follow-ups. With "Follow-ups first" they do not:
+    // follow-ups go first and the fresh contacts follow, up to the day's number.
+    const aFresh = !!a.freshOwed && a.inSequencePriority === "new_first";
+    const bFresh = !!b.freshOwed && b.inSequencePriority === "new_first";
+    if (aFresh !== bFresh) return aFresh ? -1 : 1;
     if (a.inSequencePriority === b.inSequencePriority && a.currentStep !== b.currentStep) {
       return a.inSequencePriority === "new_first" ? a.currentStep - b.currentStep : b.currentStep - a.currentStep;
     }
-    return a.nextRunAt.getTime() - b.nextRunAt.getTime();
+    // Equal times are ordered by id, so the same contacts are picked every time (and the Emails page can show which).
+    return a.nextRunAt.getTime() - b.nextRunAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
 }
 

@@ -38,7 +38,7 @@ const settingsSchema = z.object({
   pauseOnOpen: z.boolean(),
   bounceShield: z.boolean(),
   trackOpportunities: z.boolean(),
-  newPerDay: z.number().int().min(1).max(5000).nullable(),
+  newPerDay: z.number().int().min(0).max(5000).nullable(),
 }).partial();
 
 const sortKeys = (v: unknown): unknown => (Array.isArray(v) ? v.map(sortKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sortKeys(x)])) : v);

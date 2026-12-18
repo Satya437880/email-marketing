@@ -145,7 +145,8 @@ export async function planTick(now = new Date()): Promise<{ jobs: SendJob[]; sta
     const fresh = new Map<string, { limit: number; sentToday: number; retryAt: Date }>();
     for (const d of due) {
       const limit = d.settings.newPerDay;
-      if (!limit || fresh.has(d.sequence_id)) continue;
+      // 0 is a real limit (no new contacts today, follow-ups only); only an empty value means no limit.
+      if (limit == null || fresh.has(d.sequence_id)) continue;
       const tz = d.settings.schedule.timezone;
       const [row] = (await tx.execute<{ n: number }>(sql`
         select (

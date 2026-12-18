@@ -10,7 +10,7 @@ import { cx, Empty, fmtDate, fmtInZone, Modal, PagerBar, SafeHtml, Spinner, useD
 interface EmailItem {
   id: string;
   kind: "scheduled" | "sent";
-  status: "scheduled" | "paused" | "sent";
+  status: "scheduled" | "paused" | "held" | "sent";
   at: string | null;
   timezone: string | null;
   contactId: string | null;
@@ -110,12 +110,14 @@ function SentPreview({ ws, email, onClose }: { ws: string; email: EmailItem; onC
 const STATUS_STYLE: Record<EmailItem["status"], string> = {
   scheduled: "bg-sky-50 text-sky-700",
   paused: "bg-amber-50 text-amber-700",
+  held: "bg-ink-100 text-ink-600",
   sent: "bg-emerald-50 text-emerald-700",
 };
-const STATUS_LABEL: Record<EmailItem["status"], string> = { scheduled: "Scheduled", paused: "Paused", sent: "Sent" };
+const STATUS_LABEL: Record<EmailItem["status"], string> = { scheduled: "Scheduled", paused: "Paused", held: "On hold", sent: "Sent" };
 
 function SendTime({ m }: { m: EmailItem }) {
   // Scheduled emails always show in their sequence's time zone, whatever zone this computer is set to.
+  if (m.status === "held") return <div className="text-ink-500">No date</div>;
   return <div>{m.kind === "scheduled" && m.timezone ? fmtInZone(m.at, m.timezone) : fmtDate(m.at, true)}</div>;
 }
 
@@ -275,7 +277,7 @@ export function EmailsPage() {
                     <td className="td"><span className={cx("chip", STATUS_STYLE[m.status])}>{STATUS_LABEL[m.status]}</span></td>
                     <td className="td whitespace-nowrap">
                       <SendTime m={m} />
-                      <div className="text-xs text-ink-500">{m.kind === "scheduled" ? "Goes out" : "Sent"}</div>
+                      <div className="text-xs text-ink-500">{m.status === "held" ? "Fresh contacts per day is 0" : m.kind === "scheduled" ? "Goes out" : "Sent"}</div>
                     </td>
                     <td className="td">
                       {m.sequenceId ? <Link className="block truncate underline decoration-ink-300 hover:decoration-ink-700" title={m.sequenceName ?? undefined} to={`/${ws}/sequences/${m.sequenceId}`}>{m.step && m.steps ? `Step ${m.step} of ${m.steps}` : "Sequence"} · {m.sequenceName}</Link> : <span className="text-ink-400">Manual</span>}

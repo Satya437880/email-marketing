@@ -140,6 +140,12 @@ describe("evaluate", () => {
     expect(evaluate({ ...base(), company: { ...base().company, companyLimit: 2, companyContactedCount: 2 } })).toMatchObject({ action: "stop", reason: "company_limit" });
   });
 
+  it("a limit of 0 sends no new contact, only follow-ups", () => {
+    const retryAt = new Date("2026-11-10T13:00:00Z");
+    expect(evaluate({ ...base(), fresh: { limit: 0, sentToday: 0, retryAt } })).toEqual({ action: "reschedule", at: retryAt, reason: "daily_new_limit" });
+    expect(evaluate({ ...base(), company: { ...base().company, isFirstTouch: false }, fresh: { limit: 0, sentToday: 0, retryAt } })).toMatchObject({ action: "send" });
+  });
+
   it("holds a new contact once today's fresh number is reached, but never a follow-up", () => {
     const retryAt = new Date("2026-11-10T13:00:00Z");
     const first = { ...base(), company: { ...base().company, isFirstTouch: true } };
@@ -298,13 +304,18 @@ describe("remapPosition (steps edited on a launched sequence)", () => {
 
 describe("fresh contacts per day", () => {
   const at = new Date("2026-11-09T15:00:00Z");
-  const item = (id: string, step: number, freshOwed: boolean, p: "high" | "regular" = "regular") => ({
-    id, sequencePriority: p, inSequencePriority: "followups_first" as const, currentStep: step, nextRunAt: at, freshOwed,
+  const item = (id: string, step: number, freshOwed: boolean, p: "high" | "regular" = "regular", isp: "new_first" | "followups_first" = "new_first") => ({
+    id, sequencePriority: p, inSequencePriority: isp, currentStep: step, nextRunAt: at, freshOwed,
   });
 
-  it("puts owed fresh contacts ahead of follow-ups, after sequence priority", () => {
+  it("New contacts first: owed fresh contacts go ahead of follow-ups, after sequence priority", () => {
     const ordered = orderDue([item("fu", 2, false), item("new", -1, true), item("highFu", 1, false, "high")]);
     expect(ordered.map((i) => i.id)).toEqual(["highFu", "new", "fu"]);
+  });
+
+  it("Follow-ups first: follow-ups go ahead of fresh contacts, even when fresh ones are owed", () => {
+    const ordered = orderDue([item("new", -1, true, "regular", "followups_first"), item("fu1", 1, false, "regular", "followups_first"), item("fu3", 3, false, "regular", "followups_first")]);
+    expect(ordered.map((i) => i.id)).toEqual(["fu3", "fu1", "new"]);
   });
 
   it("finds the next sending day, skipping the weekend", () => {

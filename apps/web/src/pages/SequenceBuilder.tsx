@@ -927,7 +927,7 @@ function SettingsTab({ sequence, onChange, section = "all", registerSave, onDirt
 
         <SettingsRow title="Fresh contacts per day" show={show("settings")}>
           <OptionCard icon={<UserPlus size={16} />} title="Set fresh contacts per day" text="This many new contacts get their first email each day, before any follow-ups. Follow-ups use the rest of the day." checked={st.newPerDay != null} onChange={(v) => set("newPerDay", v ? 30 : null)}>
-            <label className="flex items-center gap-2 text-sm"><NumberInput min={1} max={5000} className="input h-8 w-24" value={st.newPerDay ?? 30} onChange={(n) => set("newPerDay", n)} /> new contacts a day</label>
+            <label className="flex items-center gap-2 text-sm"><NumberInput min={0} max={5000} className="input h-8 w-24" value={st.newPerDay ?? 30} onChange={(n) => set("newPerDay", n)} /> new contacts a day <span className="text-xs text-ink-500">(0 = follow-ups only, no new contacts)</span></label>
           </OptionCard>
         </SettingsRow>
         <SettingsRow title="Multithreading" show={show("settings")}>
