@@ -1,4 +1,4 @@
-import { addContactsToSequence, emailDomain } from "@outreach/core";
+import { addContactsToSequence, dncMatches, emailDomain } from "@outreach/core";
 import { companies, contacts, contactTags, db, importJobs, sequenceContacts, sequences, tags } from "@outreach/db";
 import { detectEsp } from "@outreach/mail";
 import { parse as parseCsv } from "csv-parse/sync";
@@ -151,7 +151,15 @@ function panelConditions(f: PanelFilters): SQL[] {
     out.push(maybeNot(f.sequence.mode, ids.length ? sql`exists (select 1 from ${sequenceContacts} sc where sc.contact_id = ${contacts.id} and sc.sequence_id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)}))` : sql`false`));
   }
   if (f.esp?.values.length) out.push(maybeNot(f.esp.mode, inArray(contacts.esp, f.esp.values)));
-  if (f.validation?.values.length) out.push(maybeNot(f.validation.mode, inArray(contacts.validationStatus, f.validation.values)));
+  if (f.validation?.values.length) {
+    // "dnc" is not a validation status: it picks the contacts on the do-not-contact list (their own address, or their company domain).
+    const statuses = f.validation.values.filter((v) => v !== "dnc");
+    const onDnc = sql`exists (select 1 from dnc_entries d where d.workspace_id = ${contacts.workspaceId} and ((d.type = 'email' and d.value = lower(${contacts.email})) or (d.type = 'domain' and d.value = split_part(lower(${contacts.email}), '@', 2))))`;
+    const parts: SQL[] = [];
+    if (statuses.length) parts.push(inArray(contacts.validationStatus, statuses));
+    if (f.validation.values.includes("dnc")) parts.push(onDnc);
+    out.push(maybeNot(f.validation.mode, sql`(${sql.join(parts, sql` or `)})`));
+  }
   if (f.company?.values.length) out.push(maybeNot(f.company.mode, sql`lower(${contacts.companyName}) in (${sql.join(f.company.values.map((v) => sql`${v.toLowerCase()}`), sql`, `)})`));
   if (f.customVar?.name.trim()) {
     const key = f.customVar.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -246,12 +254,16 @@ export async function contactRoutes(app: FastifyInstance) {
       db.select().from(contacts).where(where).orderBy(desc(contacts.createdAt), asc(contacts.email)).limit(q.pageSize).offset((q.page - 1) * q.pageSize),
       db.select({ n: sql<number>`count(*)::int` }).from(contacts).where(where),
     ]);
-    const tagRows = rows.length
-      ? await db.select({ contactId: contactTags.contactId, id: tags.id, name: tags.name }).from(contactTags)
-        .innerJoin(tags, eq(tags.id, contactTags.tagId)).where(inArray(contactTags.contactId, rows.map((r) => r.id)))
-      : [];
+    const [tagRows, blocked] = await Promise.all([
+      rows.length
+        ? db.select({ contactId: contactTags.contactId, id: tags.id, name: tags.name }).from(contactTags)
+          .innerJoin(tags, eq(tags.id, contactTags.tagId)).where(inArray(contactTags.contactId, rows.map((r) => r.id)))
+        : [],
+      // dnc: the person, or their whole company domain, is on the do-not-contact list, so no email is sent to them.
+      dncMatches(wsId(req), rows.map((r) => r.email)),
+    ]);
     return {
-      items: rows.map((r) => ({ ...r, tags: tagRows.filter((t) => t.contactId === r.id).map(({ id, name }) => ({ id, name })) })),
+      items: rows.map((r) => ({ ...r, dnc: blocked.has(r.email.toLowerCase()), tags: tagRows.filter((t) => t.contactId === r.id).map(({ id, name }) => ({ id, name })) })),
       total: count?.n ?? 0,
     };
   });

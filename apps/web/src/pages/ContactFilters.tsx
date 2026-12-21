@@ -54,7 +54,7 @@ const CATS: { key: Cat; label: string }[] = [
 ];
 
 const ESP_OPTIONS = [{ id: "google", label: "Google (Workspace or Gmail)" }, { id: "microsoft", label: "Microsoft (365 or Outlook)" }, { id: "other", label: "Other provider" }, { id: "unknown", label: "Unknown" }];
-const VALIDATION_OPTIONS = [{ id: "unverified", label: "Unvalidated" }, { id: "valid", label: "Valid" }, { id: "invalid", label: "Invalid (bounced)" }];
+const VALIDATION_OPTIONS = [{ id: "unverified", label: "Unvalidated" }, { id: "valid", label: "Valid" }, { id: "invalid", label: "Invalid (bounced)" }, { id: "dnc", label: "DNC (do not contact)" }];
 
 export function ContactFiltersButton({ ws, value, onChange }: { ws: string; value: ContactFilterState; onChange: (f: ContactFilterState) => void }) {
   const [cat, setCat] = useState<Cat>("lastContacted");

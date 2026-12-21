@@ -155,7 +155,7 @@ function ContactList({ onImport }: { onImport: () => void }) {
             </thead>
             <tbody>
               {items.map((c) => {
-                const validation = c.validationStatus || "unverified";
+                const validation = c.dnc ? "dnc" : c.validationStatus || "unverified";
                 return (
                   <tr key={c.id} className={cx("cursor-pointer hover:bg-ink-50/60", selected.has(c.id) && "bg-brand-50/40")} onClick={() => setEditing(c)}>
                     <td className="td" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selected.has(c.id)} onChange={(e) => setSelected((s) => { const n = new Set(s); e.target.checked ? n.add(c.id) : n.delete(c.id); return n; })} /></td>
@@ -176,7 +176,7 @@ function ContactList({ onImport }: { onImport: () => void }) {
                     {show("last") && <td className="td text-ink-500">{c.lastContactedAt ? fmtDate(c.lastContactedAt) : DASH}</td>}
                     {show("created") && <td className="td text-ink-500">{c.createdAt ? fmtDate(c.createdAt) : DASH}</td>}
                     {show("esp") && <td className="td"><span className="chip bg-ink-100 text-ink-600 capitalize">{c.esp}</span></td>}
-                    {show("validation") && <td className="td"><span className={cx("chip capitalize", validation === "valid" ? "bg-emerald-50 text-emerald-700" : validation === "invalid" ? "bg-red-50 text-red-700" : "bg-ink-100 text-ink-600")}>{validation === "invalid" ? "Bounced" : validation}</span></td>}
+                    {show("validation") && <td className="td"><span className={cx("chip capitalize", validation === "valid" ? "bg-emerald-50 text-emerald-700" : validation === "invalid" || validation === "dnc" ? "bg-red-50 text-red-700" : "bg-ink-100 text-ink-600")} title={validation === "dnc" ? "On the do-not-contact list (this person or their whole company). No email is sent." : undefined}>{validation === "invalid" ? "Bounced" : validation === "dnc" ? "DNC" : validation}</span></td>}
                     <td className="td" />
                   </tr>
                 );

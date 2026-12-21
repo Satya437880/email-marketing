@@ -10,6 +10,20 @@ export const FREE_MAIL_DOMAINS = new Set([
   "sympatico.ca", "videotron.ca", "shaw.ca", "telus.net", "cogeco.ca", "eastlink.ca", "sasktel.net", "qq.com", "163.com",
 ]);
 
+// A new do-not-contact entry (one address or a whole domain) takes effect straight away: everyone it covers is stopped in every sequence,
+// so they leave the Emails page too, instead of waiting for the planner to notice when their turn comes.
+export async function stopCovered(workspaceId: string, type: "email" | "domain", value: string): Promise<number> {
+  const v = value.trim().toLowerCase();
+  const match = type === "email" ? sql`lower(${contacts.email}) = ${v}` : sql`split_part(lower(${contacts.email}), '@', 2) = ${v}`;
+  const covered = await db.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.workspaceId, workspaceId), match));
+  if (!covered.length) return 0;
+  const stopped = await db.update(sequenceContacts).set({ state: "opted_out", nextRunAt: null })
+    .where(and(inArray(sequenceContacts.contactId, covered.map((c) => c.id)), inArray(sequenceContacts.state, ["queued", "active", "sending", "ooo"])))
+    .returning({ sequenceId: sequenceContacts.sequenceId });
+  for (const sid of new Set(stopped.map((x) => x.sequenceId))) await maybeCompleteSequence(sid);
+  return stopped.length;
+}
+
 // When someone opts out (by reply, by moving their reply to Unsubscribed, or by being blocked by hand), the whole company they work for is
 // left alone: their domain goes on the do-not-contact list and everyone else at that company stops getting emails.
 // "The company" is the same company record, or the same email domain (unless it's a shared mailbox provider, then only the same company record).

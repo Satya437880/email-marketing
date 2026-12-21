@@ -37,7 +37,7 @@ export interface SenderProfile {
 
 export interface Contact {
   id: string; email: string; firstName: string; lastName: string; title: string; companyName: string; linkedinUrl: string;
-  esp: string; validationStatus: string; variables: Record<string, string>; lastContactedAt: string | null; unsubscribedAt: string | null; createdAt?: string;
+  esp: string; validationStatus: string; variables: Record<string, string>; lastContactedAt: string | null; unsubscribedAt: string | null; dnc?: boolean; createdAt?: string;
   tags: { id: string; name: string }[];
 }
 

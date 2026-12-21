@@ -124,13 +124,26 @@ export interface FetchedMessage {
   headers: Record<string, string>;
 }
 
-// Fetches messages in INBOX with a UID greater than sinceUid and returns the new high-water UID.
-// With no cursor yet (or a changed UIDVALIDITY) it only records the current position, so old mail is never imported.
+export type SyncFolder = "inbox" | "sent";
+
+// The Sent folder under whatever name the provider uses (Gmail "[Gmail]/Sent Mail", Outlook "Sent Items", ...).
+async function sentFolderPath(client: ImapFlow): Promise<string | null> {
+  const boxes = await client.list();
+  const special = boxes.find((b) => b.specialUse === "\\Sent");
+  if (special) return special.path;
+  const names = ["sent items", "sent", "sent mail", "[gmail]/sent mail", "sent messages"];
+  return boxes.find((b) => names.includes(b.path.toLowerCase()))?.path ?? null;
+}
+
+// Fetches messages in INBOX (or the Sent folder) with a UID greater than sinceUid and returns the new high-water UID.
+// With no cursor yet (or a changed UIDVALIDITY) the inbox only records the current position, so old mail is never imported.
+// The Sent folder instead reads the last 14 days once, so a reply already written in Gmail or Outlook still shows up.
 export async function fetchNewMessages(
   server: ServerConfig,
   auth: MailboxAuth,
   cursor: { lastUid: number; uidValidity: string | null },
   limit = 200,
+  folder: SyncFolder = "inbox",
 ): Promise<{ messages: FetchedMessage[]; lastUid: number; uidValidity: string }> {
   const client = new ImapFlow({ ...server.imap, auth: imapAuth(auth), logger: false });
   client.on("error", () => undefined);
@@ -138,17 +151,35 @@ export async function fetchNewMessages(
   const messages: FetchedMessage[] = [];
   let sinceUid = cursor.lastUid;
   let lastUid = sinceUid;
-  let uidValidity = "";
-  const lock = await client.getMailboxLock("INBOX");
+  let uidValidity = cursor.uidValidity ?? "";
+  let path = "INBOX";
+  if (folder === "sent") {
+    const found = await sentFolderPath(client).catch(() => null);
+    if (!found) {
+      await client.logout().catch(() => undefined);
+      return { messages, lastUid, uidValidity };
+    }
+    path = found;
+  }
+  const lock = await client.getMailboxLock(path);
   try {
     const mailbox = client.mailbox;
     uidValidity = mailbox ? String(mailbox.uidValidity) : "";
     if (!mailbox) return { messages, lastUid, uidValidity };
+    let range = "";
     if (cursor.lastUid === 0 || cursor.uidValidity !== uidValidity) {
-      return { messages, lastUid: Math.max(0, Number(mailbox.uidNext) - 1), uidValidity };
+      const top = Math.max(0, Number(mailbox.uidNext) - 1);
+      if (folder !== "sent") return { messages, lastUid: top, uidValidity };
+      const found = (await client.search({ since: new Date(Date.now() - 14 * 86400000) }, { uid: true })) || [];
+      if (!found.length) return { messages, lastUid: top, uidValidity };
+      range = found.slice(-limit).join(",");
+      lastUid = top;
+      sinceUid = 0;
+    } else {
+      sinceUid = cursor.lastUid;
+      range = `${sinceUid + 1}:*`;
     }
-    sinceUid = cursor.lastUid;
-    for await (const msg of client.fetch({ uid: `${sinceUid + 1}:*` }, { uid: true, source: true }, { uid: true })) {
+    for await (const msg of client.fetch({ uid: range }, { uid: true, source: true }, { uid: true })) {
       if (msg.uid <= sinceUid || !msg.source) continue;
       const parsed = await simpleParser(msg.source);
       const headers: Record<string, string> = {};

@@ -23,6 +23,9 @@ export async function syncMailbox(mailbox: Mailbox): Promise<{ fetched: number; 
       imapLastUid: res.lastUid, imapUidValidity: res.uidValidity, lastSyncAt: new Date(),
       ...(mailbox.status === "error" ? { status: "active" as const, statusError: null } : {}),
     }).where(eq(mailboxes.id, mailbox.id));
+    // Replies written in Gmail, Outlook or the mailbox's own webmail land in its Sent folder; bring them into the thread.
+    // A problem here must never stop reply handling, so it is kept apart.
+    try { processed += await syncSent(mailbox, creds); } catch { /* retried on the next sync */ }
     return { fetched: res.messages.length, processed };
   } catch (e) {
     const err = e as Error & { authenticationFailed?: boolean };
@@ -31,6 +34,72 @@ export async function syncMailbox(mailbox: Mailbox): Promise<{ fetched: number; 
     }
     throw e;
   }
+}
+
+async function syncSent(mailbox: Mailbox, creds: Awaited<ReturnType<typeof connectionFor>>): Promise<number> {
+  const res = await fetchNewMessages(creds.server, creds.auth, { lastUid: mailbox.imapSentLastUid, uidValidity: mailbox.imapSentUidValidity }, 200, "sent");
+  let saved = 0;
+  for (const m of res.messages) {
+    if (await processOutbound(mailbox, m)) saved++;
+  }
+  if (res.lastUid !== mailbox.imapSentLastUid || res.uidValidity !== mailbox.imapSentUidValidity) {
+    await db.update(mailboxes).set({ imapSentLastUid: res.lastUid, imapSentUidValidity: res.uidValidity }).where(eq(mailboxes.id, mailbox.id));
+  }
+  return saved;
+}
+
+// A message the user sent from outside the app. It is kept only when it answers a contact who has replied (a reply from Primebox
+// is already stored, and the app's own sequence emails are not touched), so it joins that conversation as a sent message.
+export async function processOutbound(mailbox: Mailbox, msg: FetchedMessage): Promise<boolean> {
+  const wsId = mailbox.workspaceId;
+  if (msg.messageId) {
+    const [dupe] = await db.select({ id: messages.id }).from(messages)
+      .where(and(eq(messages.workspaceId, wsId), eq(messages.messageIdHeader, msg.messageId))).limit(1);
+    if (dupe) return false;
+  }
+  let thread = await findThread(wsId, [msg.inReplyTo, ...msg.references].filter((x): x is string => !!x));
+  if (!thread) {
+    for (const to of msg.to) {
+      const c = await db.query.contacts.findFirst({ where: and(eq(contacts.workspaceId, wsId), eq(contacts.email, to)) });
+      if (!c) continue;
+      thread = await db.query.threads.findFirst({ where: and(eq(threads.workspaceId, wsId), eq(threads.contactId, c.id), eq(threads.hasInbound, true)), orderBy: desc(threads.lastMessageAt) });
+      if (thread) break;
+    }
+  }
+  if (!thread?.contactId || !thread.hasInbound) return false;
+  const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, thread.contactId) });
+  if (!contact) return false;
+  // Only mail that goes to the contact counts, not a note to a colleague that happens to quote the thread.
+  if (!msg.to.includes(contact.email.toLowerCase())) return false;
+  // The same email already stored by the app under another Message-ID (some providers rewrite it).
+  const near = await db.select({ id: messages.id, sentAt: messages.sentAt }).from(messages)
+    .where(and(eq(messages.threadId, thread.id), eq(messages.direction, "out"), eq(messages.subject, msg.subject)));
+  if (near.some((x) => Math.abs(x.sentAt.getTime() - msg.date.getTime()) < 10 * 60_000)) return false;
+
+  await db.insert(messages).values({
+    workspaceId: wsId,
+    threadId: thread.id,
+    mailboxId: mailbox.id,
+    contactId: contact.id,
+    sequenceId: thread.sequenceId,
+    direction: "out",
+    messageIdHeader: msg.messageId ?? `<generated-sent-${mailbox.id}-${msg.uid}>`,
+    inReplyTo: msg.inReplyTo,
+    references: msg.references,
+    fromAddress: mailbox.email,
+    fromName: msg.fromName,
+    toAddress: contact.email,
+    subject: msg.subject,
+    bodyHtml: msg.html,
+    bodyText: msg.text,
+    sentAt: msg.date,
+  });
+  // Answered from outside the app: the thread no longer waits for an answer if this is newer than their last message.
+  await db.update(threads).set({
+    lastMessageAt: msg.date > thread.lastMessageAt ? msg.date : thread.lastMessageAt,
+    ...(msg.date >= thread.lastMessageAt ? { unread: false } : {}),
+  }).where(eq(threads.id, thread.id));
+  return true;
 }
 
 async function findThread(workspaceId: string, ids: string[]) {

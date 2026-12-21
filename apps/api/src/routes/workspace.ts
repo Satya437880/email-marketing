@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { apiKeys, db, dncEntries, labels, memberships, organizations, threads, users, WEBHOOK_EVENTS, webhooks, workspaces } from "@outreach/db";
-import { addDnc, assertPublicHttpsUrl, removeDncEntries, sendTestEvent } from "@outreach/core";
+import { addDnc, assertPublicHttpsUrl, removeDncEntries, sendTestEvent, stopCovered } from "@outreach/core";
 import { and, asc, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -187,6 +187,7 @@ export async function workspaceRoutes(app: FastifyInstance) {
       const type = raw.includes("@") ? "email" : "domain";
       if (type === "domain" && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(raw)) continue;
       await addDnc(wsId(req), type, raw, "manual");
+      await stopCovered(wsId(req), type, raw);
       added++;
     }
     return { added };

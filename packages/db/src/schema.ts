@@ -150,6 +150,9 @@ export const mailboxes = pgTable("mailboxes", {
   nextAvailableAt: timestamp("next_available_at", { withTimezone: true }),
   imapLastUid: bigint("imap_last_uid", { mode: "number" }).notNull().default(0),
   imapUidValidity: text("imap_uid_validity"),
+  // Where the Sent-folder sync has got to, so replies written in Gmail or Outlook show in the app too.
+  imapSentLastUid: bigint("imap_sent_last_uid", { mode: "number" }).notNull().default(0),
+  imapSentUidValidity: text("imap_sent_uid_validity"),
   lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
   tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
   createdAt: createdAt(),

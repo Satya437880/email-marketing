@@ -176,6 +176,13 @@
       "when": 1797002644117,
       "tag": "0024_pretty_maria_hill",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797869851958,
+      "tag": "0025_black_crusher_hogan",
+      "breakpoints": true
     }
   ]
 }
