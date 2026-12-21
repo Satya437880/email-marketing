@@ -1,5 +1,6 @@
 export * from "./mailbox";
 export * from "./workspace";
+export * from "./company";
 export * from "./planner";
 export * from "./send";
 export * from "./inbound";

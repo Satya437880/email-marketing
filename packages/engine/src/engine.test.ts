@@ -276,10 +276,9 @@ describe("nextUnsentEmailStep (new emails added to a finished sequence)", () => 
 });
 
 describe("randomGapMs", () => {
-  it("never repeats the exact same gap when min and max are equal, and never goes below the minimum", () => {
-    const seen = new Set<number>();
-    for (let i = 0; i < 50; i++) { const g = randomGapMs(330, 330, () => (i + 0.5) / 50); expect(g).toBeGreaterThanOrEqual(330_000); seen.add(g); }
-    expect(seen.size).toBeGreaterThan(10);
+  it("uses exactly the time that was set when min and max are equal", () => {
+    for (let i = 0; i < 20; i++) expect(randomGapMs(120, 120, () => i / 20)).toBe(120_000);
+    expect(randomGapMs(330, 330)).toBe(330_000);
   });
   it("leaves a normal range alone", () => {
     expect(randomGapMs(180, 480, () => 0)).toBe(180_000);

@@ -1,4 +1,4 @@
-import { addDnc, emitEvent, maybeCompleteSequence, renderSignature, sendReply } from "@outreach/core";
+import { addDnc, blockCompany, emitEvent, FREE_MAIL_DOMAINS, maybeCompleteSequence, renderSignature, sendReply } from "@outreach/core";
 import { replyOwnText } from "@outreach/mail";
 import { contacts, db, events, labels, mailboxes, messages, sequenceContacts, sequences, templates, threads } from "@outreach/db";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
@@ -171,7 +171,13 @@ export async function inboxRoutes(app: FastifyInstance) {
     if (!thread?.contactId) notFound("Thread");
     const contact = await db.query.contacts.findFirst({ where: eq(contacts.id, thread.contactId) });
     if (!contact) notFound("Contact");
-    await addDnc(workspaceId, b.scope, b.scope === "email" ? contact.email : contact.email.split("@")[1]!, "primebox");
+    // "email" blocks this person only. "domain" blocks everyone at their company (but never a shared mailbox provider like gmail.com).
+    if (b.scope === "domain") {
+      const domain = contact.email.split("@")[1]!.toLowerCase();
+      if (FREE_MAIL_DOMAINS.has(domain)) throw new HttpError(400, "shared_domain", `${domain} is a shared mailbox provider, so blocking it would block unrelated people. Block this person instead.`);
+      await blockCompany(workspaceId, contact.id, "primebox");
+    }
+    await addDnc(workspaceId, "email", contact.email, "primebox");
     const stopped = await db.update(sequenceContacts).set({ state: "opted_out", nextRunAt: null })
       .where(and(eq(sequenceContacts.contactId, contact.id), inArray(sequenceContacts.state, ["queued", "active", "sending", "ooo"])))
       .returning({ sequenceId: sequenceContacts.sequenceId });

@@ -451,8 +451,8 @@ function ThreadView({ id, labels, onBack }: { id: string; labels: Label[]; onBac
     onSuccess: refresh,
   });
   const dnc = useMutation({
-    mutationFn: () => api(`/v1/workspaces/${ws}/threads/${id}/dnc`, { body: { scope: "email" } }),
-    onSuccess: () => toast("Added to do-not-contact; active sequences stopped"),
+    mutationFn: (scope: "email" | "domain") => api(`/v1/workspaces/${ws}/threads/${id}/dnc`, { body: { scope } }),
+    onSuccess: (_, scope) => toast(scope === "domain" ? "Whole company added to do-not-contact; active sequences stopped" : "Added to do-not-contact; active sequences stopped"),
   });
   const del = useMutation({
     mutationFn: () => api(`/v1/workspaces/${ws}/threads/${id}`, { method: "DELETE" }),
@@ -473,7 +473,8 @@ function ThreadView({ id, labels, onBack }: { id: string; labels: Label[]; onBac
         <LabelPicker labels={labels} value={t.labelId} onPick={(id) => patch.mutate({ labelId: id })} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Set a reminder" aria-label="Set a reminder" onClick={() => setReminder(true)}><AlarmClockPlus size={20} /></button>
-          <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Do not contact" aria-label="Do not contact" onClick={() => confirm(`Add ${t.contact?.email} to do-not-contact?`) && dnc.mutate()}><UserX size={20} /></button>
+          <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Do not contact" aria-label="Do not contact" onClick={() => confirm(`Add ${t.contact?.email} to do-not-contact? Only this person is blocked.`) && dnc.mutate("email")}><UserX size={20} /></button>
+          <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Do not contact the whole company" aria-label="Do not contact the whole company" onClick={() => confirm(`Block everyone at @${t.contact?.email.split("@")[1]}? No one at this company will be emailed again.`) && dnc.mutate("domain")}><Building2 size={20} /></button>
           <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Delete conversation" aria-label="Delete conversation" onClick={() => confirm("Delete this conversation?") && del.mutate()}><Trash2 size={20} /></button>
           <button className="grid place-items-center w-9 h-9 rounded-md text-ink-700 hover:bg-ink-100" title="Reply" aria-label="Reply" onClick={() => setComposer(true)}><Reply size={20} /></button>
           <button className="ml-3 px-2 h-9 whitespace-nowrap text-sm font-semibold text-ink-700 hover:text-ink-900" onClick={onBack}>Collapse thread</button>

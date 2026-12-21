@@ -104,12 +104,11 @@ export function pickVariant<V extends Variant>(variants: V[], seed: string): V |
   return usable[usable.length - 1];
 }
 
+// The gap between two emails from one mailbox is the time the user set: the same number for min and max means exactly that long.
+// Only when a mailbox is given a real range (min below max) is a random point inside that range used.
 export function randomGapMs(minSeconds: number, maxSeconds: number, rand: () => number = Math.random): number {
   const lo = Math.max(0, Math.min(minSeconds, maxSeconds));
-  let hi = Math.max(minSeconds, maxSeconds);
-  // The same gap every time (for example exactly 5.5 minutes) looks like a machine, so a narrow range is spread out upwards.
-  // The minimum the mailbox is set to is never undercut.
-  if (hi - lo < lo * 0.5) hi = Math.round(lo * 1.5);
+  const hi = Math.max(minSeconds, maxSeconds);
   return Math.round((lo + rand() * (hi - lo)) * 1000);
 }
 
