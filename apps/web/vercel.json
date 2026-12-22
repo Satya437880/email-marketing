@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://export-formats-mega-entire.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://export-formats-mega-entire.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://export-formats-mega-entire.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://resolution-compressed-enforcement-nights.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://resolution-compressed-enforcement-nights.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://resolution-compressed-enforcement-nights.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
