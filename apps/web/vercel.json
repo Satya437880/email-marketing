@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/v1/:path*", "destination": "https://counter-struct-explains-flu.trycloudflare.com/v1/:path*" },
-    { "source": "/t/:path*", "destination": "https://counter-struct-explains-flu.trycloudflare.com/t/:path*" },
-    { "source": "/u/:path*", "destination": "https://counter-struct-explains-flu.trycloudflare.com/u/:path*" },
+    { "source": "/v1/:path*", "destination": "https://weekends-metallica-available-factory.trycloudflare.com/v1/:path*" },
+    { "source": "/t/:path*", "destination": "https://weekends-metallica-available-factory.trycloudflare.com/t/:path*" },
+    { "source": "/u/:path*", "destination": "https://weekends-metallica-available-factory.trycloudflare.com/u/:path*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
