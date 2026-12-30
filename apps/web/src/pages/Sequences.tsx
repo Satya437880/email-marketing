@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, ChevronRight, Copy, FileText, GitBranch, HelpCircle, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Send, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Copy, FileText, GitBranch, HelpCircle, MoreHorizontal, Pencil, Plus, RotateCcw, Search, Send, SlidersHorizontal, Trash2, UserCheck, UserMinus, Users, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ReportsModal } from "../ReportsModal";
@@ -243,7 +243,7 @@ function SequenceList({ onCreate }: { onCreate: () => void }) {
                 <th className="th w-10"><input type="checkbox" checked={allSelected} onChange={(e) => setSelected((x) => { const n = new Set(x); pageRows.forEach((r) => (e.target.checked ? n.add(r.id) : n.delete(r.id))); return n; })} /></th>
                 <th className="th">Name</th>
                 <th className="th">Progress</th>
-                <th className="th text-right">Contacts</th>
+                <th className="th text-right" title="Added, contacted, balance (not emailed yet)">Contacts</th>
                 <th className="th text-right">Bounced</th>
                 <th className="th text-right">Opt-outs</th>
                 <th className="th text-right">Opened</th>
@@ -277,7 +277,13 @@ function SequenceList({ onCreate }: { onCreate: () => void }) {
                     </div>
                   </td>
                   <td className="td"><Progress value={s.progress} /></td>
-                  <td className="td text-right">{s.contacts.toLocaleString()}</td>
+                  <td className="td">
+                    <div className="flex items-center justify-end gap-4 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5" title="Contacts added to this sequence"><Users size={15} className="text-ink-400" />{s.contacts.toLocaleString()}</span>
+                      <span className="inline-flex items-center gap-1.5" title="Contacts already emailed (got the first email)"><UserCheck size={15} className="text-emerald-600" />{s.contacted.toLocaleString()}</span>
+                      <span className="inline-flex items-center gap-1.5" title="Balance: contacts not emailed yet"><UserMinus size={15} className="text-ink-400" />{Math.max(0, s.contacts - s.contacted).toLocaleString()}</span>
+                    </div>
+                  </td>
                   <td className="td">{num(s.bounced, s.contacted)}</td>
                   <td className="td">{num(s.optedOut, s.contacted)}</td>
                   <td className="td">{num(s.opened, s.contacted)}</td>
